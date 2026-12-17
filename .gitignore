@@ -1,2 +1,7 @@
 ideas.txt
 skill circle.pdf
+synthetic/out/
+__pycache__/
+kg.json
+TASKS.md
+index.json
