@@ -1,0 +1,43 @@
+[
+  {"id": "statistics", "name": "Statistics", "domain": "math", "difficulty": 0.4, "prereqs": []},
+  {"id": "linear_algebra", "name": "Linear Algebra", "domain": "math", "difficulty": 0.5, "prereqs": []},
+  {"id": "calculus", "name": "Calculus", "domain": "math", "difficulty": 0.5, "prereqs": []},
+  {"id": "probability", "name": "Probability", "domain": "math", "difficulty": 0.5, "prereqs": ["statistics"]},
+
+  {"id": "python_basics", "name": "Python Basics", "domain": "programming", "difficulty": 0.2, "prereqs": []},
+  {"id": "python_oop", "name": "Python OOP", "domain": "programming", "difficulty": 0.4, "prereqs": ["python_basics"]},
+  {"id": "data_structures", "name": "Data Structures", "domain": "programming", "difficulty": 0.5, "prereqs": ["python_basics"]},
+  {"id": "algorithms", "name": "Algorithms", "domain": "programming", "difficulty": 0.7, "prereqs": ["data_structures"]},
+  {"id": "c_programming", "name": "C Programming", "domain": "programming", "difficulty": 0.3, "prereqs": []},
+  {"id": "git", "name": "Git", "domain": "programming", "difficulty": 0.2, "prereqs": []},
+  {"id": "sql", "name": "SQL", "domain": "programming", "difficulty": 0.3, "prereqs": []},
+
+  {"id": "pandas", "name": "Pandas", "domain": "data_ml", "difficulty": 0.4, "prereqs": ["python_basics"]},
+  {"id": "data_visualization", "name": "Data Visualization", "domain": "data_ml", "difficulty": 0.3, "prereqs": ["pandas"]},
+  {"id": "machine_learning", "name": "Machine Learning", "domain": "data_ml", "difficulty": 0.7, "prereqs": ["pandas", "statistics", "linear_algebra"]},
+  {"id": "deep_learning", "name": "Deep Learning", "domain": "data_ml", "difficulty": 0.8, "prereqs": ["machine_learning", "calculus"]},
+  {"id": "nlp", "name": "NLP", "domain": "data_ml", "difficulty": 0.8, "prereqs": ["deep_learning"]},
+  {"id": "computer_vision", "name": "Computer Vision", "domain": "data_ml", "difficulty": 0.8, "prereqs": ["deep_learning"]},
+
+  {"id": "html_css", "name": "HTML & CSS", "domain": "web", "difficulty": 0.2, "prereqs": []},
+  {"id": "javascript", "name": "JavaScript", "domain": "web", "difficulty": 0.4, "prereqs": ["html_css"]},
+  {"id": "react", "name": "React", "domain": "web", "difficulty": 0.6, "prereqs": ["javascript"]},
+  {"id": "nodejs", "name": "Node.js", "domain": "web", "difficulty": 0.5, "prereqs": ["javascript"]},
+  {"id": "flask", "name": "Flask", "domain": "web", "difficulty": 0.5, "prereqs": ["python_oop", "sql"]},
+
+  {"id": "design_fundamentals", "name": "Design Fundamentals", "domain": "design", "difficulty": 0.2, "prereqs": []},
+  {"id": "figma", "name": "Figma", "domain": "design", "difficulty": 0.3, "prereqs": ["design_fundamentals"]},
+  {"id": "ui_ux", "name": "UI/UX", "domain": "design", "difficulty": 0.5, "prereqs": ["figma"]},
+  {"id": "photoshop", "name": "Photoshop", "domain": "design", "difficulty": 0.3, "prereqs": ["design_fundamentals"]},
+  {"id": "video_editing", "name": "Video Editing", "domain": "design", "difficulty": 0.4, "prereqs": []},
+
+  {"id": "digital_electronics", "name": "Digital Electronics", "domain": "electronics", "difficulty": 0.4, "prereqs": []},
+  {"id": "arduino", "name": "Arduino", "domain": "electronics", "difficulty": 0.4, "prereqs": ["c_programming", "digital_electronics"]},
+  {"id": "embedded_systems", "name": "Embedded Systems", "domain": "electronics", "difficulty": 0.7, "prereqs": ["arduino"]},
+
+  {"id": "guitar", "name": "Guitar", "domain": "hobby", "difficulty": 0.4, "prereqs": []},
+  {"id": "music_theory", "name": "Music Theory", "domain": "hobby", "difficulty": 0.5, "prereqs": []},
+  {"id": "public_speaking", "name": "Public Speaking", "domain": "hobby", "difficulty": 0.3, "prereqs": []},
+  {"id": "spanish", "name": "Spanish", "domain": "hobby", "difficulty": 0.4, "prereqs": []},
+  {"id": "japanese", "name": "Japanese", "domain": "hobby", "difficulty": 0.6, "prereqs": []}
+]
