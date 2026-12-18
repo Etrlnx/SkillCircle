@@ -5,3 +5,5 @@ __pycache__/
 kg.json
 TASKS.md
 index.json
+.venv/
+.pytest_cache/
