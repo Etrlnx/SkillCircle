@@ -1,0 +1,251 @@
+"""Database schema for the SkillCircle MVP (README "Database").
+
+SQLite through SQLAlchemy: moving to MySQL or Postgres later only changes DATABASE_URL, as long
+as queries stay standard SQL. Tables for later phases (quizzes, sessions, credits, cycles, plans,
+safety) are defined now so the schema is reviewed once.
+"""
+from datetime import datetime, timezone
+
+from flask_sqlalchemy import SQLAlchemy
+
+db = SQLAlchemy()
+
+LANGUAGES = ("hindi", "english", "tamil")
+ROLES = ("student", "admin")
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def one_of(column, values):
+    """CHECK constraint limiting a column to a fixed set of values."""
+    return db.CheckConstraint(f"{column} IN ({', '.join(repr(v) for v in values)})")
+
+
+# ---- accounts and profiles ------------------------------------------------------------------
+
+class User(db.Model):
+    __tablename__ = "users"
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(254), unique=True, nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+    role = db.Column(db.String(10), nullable=False, default="student")
+    consented_at = db.Column(db.DateTime, nullable=False)  # data-use consent given at sign-up
+    created_at = db.Column(db.DateTime, nullable=False, default=now)
+    __table_args__ = (one_of("role", ROLES),)
+
+
+class StudentProfile(db.Model):
+    __tablename__ = "student_profiles"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    name = db.Column(db.String(100), nullable=False, default="")
+    education_level = db.Column(db.String(100), nullable=False, default="")
+
+
+class UserLanguage(db.Model):
+    __tablename__ = "user_languages"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    language = db.Column(db.String(20), primary_key=True)
+    preferred = db.Column(db.Boolean, nullable=False, default=False)
+    __table_args__ = (one_of("language", LANGUAGES),)
+
+
+class Availability(db.Model):
+    """One free slot: day 0 = Monday ... 6 = Sunday; slot 0 morning, 1 afternoon, 2 evening."""
+    __tablename__ = "availability"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    day = db.Column(db.Integer, primary_key=True)
+    slot = db.Column(db.Integer, primary_key=True)
+    __table_args__ = (db.CheckConstraint("day BETWEEN 0 AND 6"), db.CheckConstraint("slot BETWEEN 0 AND 2"))
+
+
+# ---- skills ---------------------------------------------------------------------------------
+
+class Skill(db.Model):
+    __tablename__ = "skills"
+    id = db.Column(db.String(50), primary_key=True)  # e.g. "machine_learning"
+    name = db.Column(db.String(100), unique=True, nullable=False)
+    domain = db.Column(db.String(50), nullable=False)
+    difficulty = db.Column(db.Float, nullable=False)
+    __table_args__ = (db.CheckConstraint("difficulty BETWEEN 0 AND 1"),)
+
+
+class SkillPrerequisite(db.Model):
+    __tablename__ = "skill_prerequisites"
+    skill_id = db.Column(db.String(50), db.ForeignKey("skills.id", ondelete="CASCADE"), primary_key=True)
+    prereq_id = db.Column(db.String(50), db.ForeignKey("skills.id", ondelete="CASCADE"), primary_key=True)
+    __table_args__ = (db.CheckConstraint("skill_id <> prereq_id"),)
+
+
+class SkillOffered(db.Model):
+    """A skill the user lists to teach. From M4, listing requires quiz mastery >= 0.85."""
+    __tablename__ = "skills_offered"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), primary_key=True)
+    reported_level = db.Column(db.Integer, nullable=False)  # self-reported, display only
+    __table_args__ = (db.CheckConstraint("reported_level BETWEEN 1 AND 5"),)
+
+
+class LearningGoal(db.Model):
+    __tablename__ = "learning_goals"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), primary_key=True)
+    target_level = db.Column(db.Integer, nullable=False)  # 3 / 4 / 5 = mastery 0.6 / 0.75 / 0.9
+    __table_args__ = (db.CheckConstraint("target_level BETWEEN 3 AND 5"),)
+
+
+# ---- assessment (M4) ------------------------------------------------------------------------
+
+class Question(db.Model):
+    """Question bank. Only approved questions are used in scored quizzes."""
+    __tablename__ = "question_bank"
+    id = db.Column(db.Integer, primary_key=True)
+    skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False)
+    difficulty = db.Column(db.String(10), nullable=False)
+    prompt = db.Column(db.Text, nullable=False)
+    options = db.Column(db.JSON, nullable=False)  # list of answer strings
+    answer_index = db.Column(db.Integer, nullable=False)
+    explanation = db.Column(db.Text, nullable=False, default="")
+    status = db.Column(db.String(10), nullable=False, default="pending")
+    created_at = db.Column(db.DateTime, nullable=False, default=now)
+    __table_args__ = (one_of("difficulty", ("easy", "medium", "hard")),
+                      one_of("status", ("pending", "approved", "rejected")))
+
+
+class QuizAttempt(db.Model):
+    __tablename__ = "quiz_attempts"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False)
+    question_id = db.Column(db.Integer, db.ForeignKey("question_bank.id"), nullable=False)
+    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id"))
+    kind = db.Column(db.String(10), nullable=False)
+    correct = db.Column(db.Boolean, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=now)
+    __table_args__ = (one_of("kind", ("placement", "pre", "post", "practice")),)
+
+
+class Mastery(db.Model):
+    """BKT estimate P(user knows skill). No row means 0."""
+    __tablename__ = "mastery"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), primary_key=True)
+    p_known = db.Column(db.Float, nullable=False)
+    updated_at = db.Column(db.DateTime, nullable=False, default=now, onupdate=now)
+    __table_args__ = (db.CheckConstraint("p_known BETWEEN 0 AND 1"),)
+
+
+# ---- matching, exchange, sessions (M7, M8, M10) ---------------------------------------------
+
+class MatchRequest(db.Model):
+    __tablename__ = "match_requests"
+    id = db.Column(db.Integer, primary_key=True)
+    learner_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    teacher_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False)
+    status = db.Column(db.String(10), nullable=False, default="pending")
+    created_at = db.Column(db.DateTime, nullable=False, default=now)
+    __table_args__ = (one_of("status", ("pending", "accepted", "declined", "cancelled")),
+                      db.CheckConstraint("learner_id <> teacher_id"))
+
+
+class ExchangeCycle(db.Model):
+    __tablename__ = "exchange_cycles"
+    id = db.Column(db.Integer, primary_key=True)
+    status = db.Column(db.String(10), nullable=False, default="proposed")
+    created_at = db.Column(db.DateTime, nullable=False, default=now)
+    expires_at = db.Column(db.DateTime, nullable=False)  # all members must accept by then (48 h)
+    __table_args__ = (one_of("status", ("proposed", "active", "dissolved", "completed")),)
+
+
+class ExchangeCycleMember(db.Model):
+    """Member user_id teaches skill_id to teaches_user_id within the cycle."""
+    __tablename__ = "exchange_cycle_members"
+    cycle_id = db.Column(db.Integer, db.ForeignKey("exchange_cycles.id", ondelete="CASCADE"), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    teaches_user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False)
+    accepted = db.Column(db.Boolean, nullable=False, default=False)
+
+
+class LearningSession(db.Model):
+    __tablename__ = "sessions"
+    id = db.Column(db.Integer, primary_key=True)
+    match_request_id = db.Column(db.Integer, db.ForeignKey("match_requests.id"))
+    cycle_id = db.Column(db.Integer, db.ForeignKey("exchange_cycles.id"))
+    learner_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    teacher_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False)
+    starts_at = db.Column(db.DateTime, nullable=False)
+    hours = db.Column(db.Float, nullable=False)
+    mode = db.Column(db.String(10), nullable=False, default="online")
+    location = db.Column(db.String(200), nullable=False, default="")
+    status = db.Column(db.String(20), nullable=False, default="scheduled")
+    learner_confirmed = db.Column(db.Boolean, nullable=False, default=False)
+    teacher_confirmed = db.Column(db.Boolean, nullable=False, default=False)
+    __table_args__ = (one_of("mode", ("online", "in_person")),
+                      one_of("status", ("scheduled", "completed", "no_show_learner", "no_show_teacher",
+                                        "no_show_both", "cancelled")),
+                      db.CheckConstraint("hours > 0"),
+                      db.CheckConstraint("learner_id <> teacher_id"))
+
+
+class Review(db.Model):
+    __tablename__ = "reviews"
+    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id", ondelete="CASCADE"), primary_key=True)
+    rating = db.Column(db.Integer, nullable=False)
+    comment = db.Column(db.Text, nullable=False, default="")
+    __table_args__ = (db.CheckConstraint("rating BETWEEN 1 AND 5"),)
+
+
+# ---- credits, plans, notifications, safety (M5, M9, M10) ------------------------------------
+
+class CreditEntry(db.Model):
+    """Append-only ledger; a balance is the sum of a user's entries (core/credits.py)."""
+    __tablename__ = "credit_ledger"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    amount = db.Column(db.Float, nullable=False)
+    reason = db.Column(db.String(10), nullable=False)
+    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id"))
+    created_at = db.Column(db.DateTime, nullable=False, default=now)
+    __table_args__ = (one_of("reason", ("starter", "learn", "teach", "no_show")),)
+
+
+class StudyPlan(db.Model):
+    __tablename__ = "study_plans"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    goal_skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False)
+    hours_per_week = db.Column(db.Float, nullable=False)
+    target_date = db.Column(db.Date, nullable=False)
+    plan = db.Column(db.JSON, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=now)
+
+
+class Notification(db.Model):
+    __tablename__ = "notifications"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    kind = db.Column(db.String(30), nullable=False)
+    payload = db.Column(db.JSON, nullable=False, default=dict)
+    read = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=now)
+
+
+class Report(db.Model):
+    __tablename__ = "reports"
+    id = db.Column(db.Integer, primary_key=True)
+    reporter_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    reported_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    reason = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(10), nullable=False, default="open")
+    created_at = db.Column(db.DateTime, nullable=False, default=now)
+    __table_args__ = (one_of("status", ("open", "resolved")),)
+
+
+class Block(db.Model):
+    __tablename__ = "blocks"
+    blocker_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    blocked_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
