@@ -34,6 +34,15 @@ SLOTS = 21               # 7 days x (morning, afternoon, evening)
 TEACH_THRESHOLD = 0.6    # self-reported level at which people list a skill to teach
 MAX_CANDIDATES = 15      # how many teachers one search result page shows
 NO_BOOK_UTILITY = 4.0    # utility of "book nobody"; tunes the booking rate
+PREFERRED_LANGUAGE = {"hindi": 0.45, "english": 0.30, "tamil": 0.25}
+# P(also speaks language L | preferred language P): English is near-universal on campus
+ALSO_SPEAKS = {
+    "hindi":   {"english": 0.90, "tamil": 0.05},
+    "english": {"hindi": 0.50, "tamil": 0.20},
+    "tamil":   {"english": 0.90, "hindi": 0.25},
+}
+SESSION_HOURS = ([1.0, 1.5, 2.0], [0.5, 0.3, 0.2])
+CONFIRM_RATE = 0.95      # share of completed sessions both people confirm
 
 
 def sigmoid(x):
@@ -47,6 +56,17 @@ def load_skills():
         assert set(s["prereqs"]) <= seen, f"{s['id']} is listed before its prerequisites"
         seen.add(s["id"])
     return skills
+
+
+def add_split(df, weeks):
+    """Tag rows train / val / test by week, so models never train on the future.
+
+    First two-thirds of the weeks train, the next sixth validate, the rest test
+    (12 weeks -> 1-8, 9-10, 11-12).
+    """
+    train_end, val_end = round(weeks * 2 / 3), round(weeks * 5 / 6)
+    df["split"] = np.select([df["week"] <= train_end, df["week"] <= val_end], ["train", "val"], "test")
+    return df
 
 
 def simulate(n, weeks, seed):
@@ -70,6 +90,8 @@ def simulate(n, weeks, seed):
     slot_p = np.tile([0.25, 0.35, 0.60], 7)
     slot_p[15:] += 0.2                      # weekends are freer
     avail = rng.random((n, SLOTS)) < slot_p
+    preferred = rng.choice(list(PREFERRED_LANGUAGE), n, p=list(PREFERRED_LANGUAGE.values()))
+    languages = [{p} | {lang for lang, q in ALSO_SPEAKS[p].items() if rng.random() < q} for p in preferred]
 
     # ---- hidden mastery, respecting the prerequisite tree ---------------------
     aff = np.array([[BRANCH_AFFINITY[b][s["domain"]] for s in skills] for b in branch])
@@ -92,12 +114,15 @@ def simulate(n, weeks, seed):
         return int(1 + min(4, r * 5))
 
     # ---- self-reported profiles -----------------------------------------------
-    teaches = {}  # (student, skill) -> row; listed_week lets later code replay history
+    # (student, skill) -> row. listed_week lets later code replay history; source says whether the
+    # skill was known on joining ("profile") or learned on the platform ("learned_here", loop bonus).
+    teaches = {}
     for s in range(n):
         for k in range(K):
             r = reported(s, k)
             if r >= TEACH_THRESHOLD and rng.random() < 0.7:  # not everyone lists everything
-                teaches[(s, k)] = dict(student=s, skill=skills[k]["id"], reported_level=level_1_to_5(r), listed_week=joined[s])
+                teaches[(s, k)] = dict(student=s, skill=skills[k]["id"], reported_level=level_1_to_5(r),
+                                       listed_week=joined[s], source="profile")
 
     popularity = 1 / (rng.permutation(K) + 1) ** 0.8
     popularity[[idx[h] for h in HOT_SKILLS]] *= 3
@@ -151,8 +176,12 @@ def simulate(n, weeks, seed):
 
             readiness = M[l, prereq_idx[k]].min() if prereq_idx[k] else 1.0
             overlap = np.array([(avail[l] & avail[t]).sum() / max(1, avail[l].sum()) for t in shown])
+            # a teacher with no common language is useless; a shared preferred language is a plus
+            no_common = np.array([not (languages[l] & languages[t]) for t in shown])
+            same_pref = preferred[shown] == preferred[l]
             utility = (2.0 * M[shown, k] + 1.5 * teaching_quality[shown] + 1.0 * overlap
-                       + 0.8 * readiness + 0.3 * (branch[shown] == branch[l]) + rng.normal(0, 0.3, len(shown)))
+                       + 0.8 * readiness + 0.3 * (branch[shown] == branch[l]) + 0.3 * same_pref
+                       - 3.0 * no_common + rng.normal(0, 0.3, len(shown)))
             bias = 1 / np.log2(np.arange(len(shown)) + 2)
             weight = np.append(np.exp(1.5 * utility) * bias, np.exp(1.5 * NO_BOOK_UTILITY))
             choice = rng.choice(len(weight), p=weight / weight.sum())
@@ -160,10 +189,19 @@ def simulate(n, weeks, seed):
             labels = np.zeros(len(shown), dtype=int)
             if choice < len(shown):
                 t = shown[choice]
-                completed = overlap[choice] > 0 and rng.random() < reliability[l] * reliability[t]
+                if overlap[choice] == 0:
+                    status = "unscheduled"  # no common free slot: never happened, nobody penalised
+                else:
+                    shows = (rng.random() < reliability[l], rng.random() < reliability[t])
+                    status = {(True, True): "completed", (False, True): "no_show_learner",
+                              (True, False): "no_show_teacher", (False, False): "no_show_both"}[shows]
+                completed = status == "completed"
                 labels[choice] = 1
-                row = dict(session_id=len(sessions), request_id=req_id, week=week, learner=l, teacher=t,
-                           skill=skills[k]["id"], completed=int(completed), pre_score=None, post_score=None, rating=None)
+                row = dict(session_id=len(sessions), request_id=req_id, week=week,
+                           day=(week - 1) * 7 + int(rng.integers(7)), learner=l, teacher=t, skill=skills[k]["id"],
+                           hours=float(rng.choice(SESSION_HOURS[0], p=SESSION_HOURS[1])), status=status,
+                           confirmed=int(completed and rng.random() < CONFIRM_RATE),
+                           pre_score=None, post_score=None, rating=None)
                 if completed:
                     row["pre_score"] = quiz(l, k, 3, week, "pre")
                     gain = max(0.0, teaching_quality[t] * M[t, k] * readiness * (1 - M[l, k]) * 0.6 + rng.normal(0, 0.03))
@@ -176,7 +214,8 @@ def simulate(n, weeks, seed):
                     # learn -> teach loop: good learners start listing the skill
                     rep = reported(l, k)
                     if (l, k) not in teaches and rep >= TEACH_THRESHOLD and rng.random() < 0.5:
-                        teaches[(l, k)] = dict(student=l, skill=skills[k]["id"], reported_level=level_1_to_5(rep), listed_week=week + 1)
+                        teaches[(l, k)] = dict(student=l, skill=skills[k]["id"], reported_level=level_1_to_5(rep),
+                                               listed_week=week + 1, source="learned_here")
                 sessions.append(row)
             for pos, (t, lab) in enumerate(zip(shown, labels)):
                 interactions.append(dict(request_id=req_id, week=week, learner=l, skill=skills[k]["id"],
@@ -185,12 +224,14 @@ def simulate(n, weeks, seed):
     observed = {
         "skills": pd.DataFrame([{**s, "prereqs": ";".join(s["prereqs"])} for s in skills]),
         "students": pd.DataFrame(dict(student=range(n), year=year, branch=branch, joined_week=joined,
+                                      preferred_language=preferred,
+                                      languages=[";".join(sorted(ls)) for ls in languages],
                                       availability=["".join("1" if a else "0" for a in row) for row in avail])),
         "teaches": pd.DataFrame(teaches.values()),
         "wants": pd.DataFrame(wants),
-        "quiz_attempts": pd.DataFrame(quiz_rows),
-        "interactions": pd.DataFrame(interactions),
-        "sessions": pd.DataFrame(sessions),
+        "quiz_attempts": add_split(pd.DataFrame(quiz_rows), weeks),
+        "interactions": add_split(pd.DataFrame(interactions), weeks),
+        "sessions": add_split(pd.DataFrame(sessions), weeks),
     }
     truth = {
         "student_latent": pd.DataFrame(dict(student=range(n), ability=ability, teaching_quality=teaching_quality,
@@ -211,17 +252,23 @@ def check(observed, truth, stats, M0, prereq_idx):
     lat = truth["student_latent"].set_index("student")
     tq = lat.loc[inter["teacher"], "teaching_quality"].to_numpy()
     assert tq[inter["label"] > 0].mean() > tq[inter["label"] == 0].mean(), "bookings ignore teaching quality"
-    done = sess[sess["completed"] == 1]
+    done = sess[sess["status"] == "completed"]
     assert (done["post_score"] - done["pre_score"]).mean() > 0, "sessions do not teach anything"
     like = lat.loc[done["teacher"], "likeability"].to_numpy()
     assert np.corrcoef(done["rating"], like)[0, 1] > 0, "ratings ignore likeability"
+    assert not sess.loc[sess["status"] != "completed", "confirmed"].any(), "only completed sessions can be confirmed"
+    langs = observed["students"].set_index("student")["languages"].str.split(";").apply(set)
+    no_common = [not (langs[a] & langs[b]) for a, b in zip(sess["learner"], sess["teacher"])]
+    assert np.mean(no_common) < 0.02, "bookings ignore language"
+    assert set(sess["split"]) == {"train", "val", "test"}, "split is missing a part"
 
     per_skill = observed["teaches"].groupby("skill").size()
     print(f"students            {len(observed['students'])}")
     print(f"requests            {stats['requests']}  (unserved: {stats['unserved']})")
     print(f"interaction rows    {len(inter)}")
     print(f"booking rate        {inter.groupby('request_id')['label'].max().gt(0).mean():.2f}")
-    print(f"completion rate     {sess['completed'].mean():.2f}")
+    print(f"session status      {sess['status'].value_counts(normalize=True).round(2).to_dict()}")
+    print(f"preferred language  {observed['students']['preferred_language'].value_counts(normalize=True).round(2).to_dict()}")
     print(f"mean learning gain  {(done['post_score'] - done['pre_score']).mean():.3f} (quiz score)")
     print(f"teachers per skill  min {per_skill.min()}, median {int(per_skill.median())}")
     print(f"quiz attempts       {len(observed['quiz_attempts'])}")
