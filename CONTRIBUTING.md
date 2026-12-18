@@ -10,20 +10,39 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-**Node 20+** (for the React frontend, set up in M2). Check with `node --version`.
+**Node 20+** for the React frontend. Check with `node --version`, then run `npm install` in `frontend/`.
 
-**MySQL 8** (from M2 on). Not needed for the synthetic data or the rule logic in `core/`.
+**Database**: nothing to install. SQLite is built into Python; the file is `instance/skillcircle.db`
+(git-ignored), created and seeded with skills on first run.
 
 ## Layout
 
 ```
-core/        pure rule logic (credits, BKT, matching ...): no Flask, no database, easy to test
+core/        pure rule logic (credits, skill tree, later BKT and matching): no Flask, no database
+backend/     Flask API and database schema; calls core/ instead of re-implementing rules
+frontend/    React app (Vite)
 synthetic/   synthetic campus generator and replays of the core rules over its data
 tools/       repo utilities (index.json builder)
 ```
 
-App code (Flask in `backend/`, React in `frontend/`) arrives in M2. It calls `core/` instead of
-re-implementing rules, so a rule is written and tested once.
+## Running
+
+```powershell
+flask --app backend run --debug          # API on :5000
+```
+```powershell
+cd frontend; npm run dev                 # UI on :5173, forwards /api to :5000
+```
+
+Useful commands:
+
+```powershell
+flask --app backend seed-skills          # reload synthetic/skills.json after editing it
+flask --app backend promote-admin you@college.ac.in
+```
+
+Environment variables: `SECRET_KEY` (set it outside development, or logins reset on restart),
+`DATABASE_URL`, `ALLOWED_EMAIL_SUFFIXES` (default `.ac.in,.edu.in,.edu`).
 
 ## Conventions
 
@@ -47,4 +66,5 @@ re-implementing rules, so a rule is written and tested once.
 ```powershell
 python -m pytest
 python tools/build_index.py
+cd frontend; npm run build
 ```

@@ -174,14 +174,17 @@ a student who appears in many cycles is decided by order, not optimally.
 
 ## Database (MVP)
 
+SQLite through SQLAlchemy ([backend/models.py](backend/models.py)), with foreign keys and WAL mode on.
+Switching to MySQL or Postgres later only changes `DATABASE_URL`, as long as queries stay standard SQL.
+
 `Users` (with role: student/admin) · `StudentProfiles` · `UserLanguages` · `Availability` ·
 `Skills` · `SkillPrerequisites` · `SkillsOffered` · `LearningGoals` · `QuestionBank` ·
 `QuizAttempts` · `Mastery` · `MatchRequests` · `ExchangeCycles` · `ExchangeCycleMembers` ·
-`Sessions` (confirmed hours) · `Reviews` · `CreditLedger` · `StudyPlans` · `Notifications` · `Reports` (safety)
+`Sessions` (confirmed hours) · `Reviews` · `CreditLedger` · `StudyPlans` · `Notifications` · `Reports` · `Blocks` (safety)
 
 ## Trust and safety
 
-College-email sign-up, report and block, no-show penalties, quiz and progress data visible only to
+College-email sign-up (allowed domains set by `ALLOWED_EMAIL_SUFFIXES`; a verification email is still to do), report and block, no-show penalties, quiz and progress data visible only to
 the student and their session partners, consent at sign-up.
 
 ## Data strategy: synthetic campus
@@ -216,14 +219,26 @@ pip install -r requirements.txt
 python -m pytest
 ```
 
+Run the app (two terminals, hot reload):
+
+```powershell
+flask --app backend run --debug
+```
+```powershell
+cd frontend; npm install; npm run dev
+```
+
+Then open http://localhost:5173. Or build the frontend once (`npm run build` in `frontend/`) and
+Flask serves everything at http://localhost:5000.
+
 ## Tech stack
 
 | Layer | Choice |
 |---|---|
-| Frontend | React |
+| Frontend | React (Vite, React Router) |
 | Backend | Python Flask |
-| Database | MySQL (skill graph as an adjacency table, loaded into NetworkX) |
-| MVP logic | Plain Python: BKT update, rule-based score, cycle finding (NetworkX) |
+| Database | SQLite via SQLAlchemy (skill graph as an adjacency table); MySQL or Postgres when it scales |
+| MVP logic | Plain Python in `core/`: skill tree (graphlib), BKT update, rule-based score, cycle finding (NetworkX) |
 | v2 ML | LightGBM, pyBKT, PuLP, PyTorch (optional DKT) |
 | LLM | Quiz generation, study-plan activities; v2: prerequisite extraction |
 
@@ -256,6 +271,8 @@ Results are reported only after actual testing.
 - **Tutor marketplace**: paid, tiered tutors only make sense at scale, with integrated payments
   and qualification checks; it would also pull learners away from peers on a single campus.
 - **Session intelligence**: Whisper transcription, topic segmentation, misconception detection.
+- **MySQL or Postgres**: once several backend servers must share one database, or the host has no
+  persistent disk. Only `DATABASE_URL` changes.
 - **RAG doubt assistant** over a learner's past session notes, handing off to a peer when unsure.
 
 ## Repository layout
@@ -269,7 +286,16 @@ index.json           comments and docstrings mapped to files (generated)
 requirements.txt     Python dependencies
 core/
   credits.py         credit rules (pure logic, shared by the app and the replay)
-  test_credits.py    hand-worked tests
+  skill_tree.py      prerequisite DAG, readiness, missing prerequisites, learning path
+  test_*.py          hand-worked tests
+backend/
+  __init__.py        Flask app, config, CLI (seed-skills, promote-admin), serves the built frontend
+  models.py          database schema
+  auth.py            sign-up, login, roles
+  api.py             profile, skills, skill tree
+  test_api.py        API tests
+frontend/
+  src/               React app: login / sign-up, profile, skill tree
 tools/build_index.py regenerates index.json
 synthetic/
   skills.json        seed skill graph (prerequisite DAG)
