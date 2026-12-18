@@ -1,143 +1,281 @@
 # SkillCircle — Learn by Teaching
 
-An AI-driven peer-to-peer learning platform where **every student is both a learner and a teacher**.
-Students exchange skills instead of paying for classes. The AI decides *who should learn from whom*,
-*whether a learner is ready*, *who is actually good at teaching*, and *how to arrange exchanges so
-everyone gives and gets fairly*.
+A peer-to-peer learning platform where **every student is both a learner and a teacher**.
+Students teach what they know, learn what they don't, and pay for learning with credits they earn
+by teaching. The platform checks what each student actually knows, matches learners with peers
+a step above them, forms 3-person exchange circles, and builds study plans out of real peers.
+
+The project ships in two releases:
+
+- **MVP** — rule-based and explainable. Every decision can be traced by hand, so the whole team
+  understands the system before the ML arrives.
+- **v2** — learned models (LambdaRank, fitted BKT) and optimal exchange clearing (ILP), each
+  measured against the MVP's rule-based version as its baseline.
 
 ## Problem statement
 
-Students have skills others want, and want skills others have, but:
-
-- **Finding the right peer is hard.** Keyword matching ("Python" = "Python") ignores real skill level,
-  availability and whether the teacher actually knows the prerequisites the learner is missing.
-- **Self-reported skill levels are unreliable.** People over-claim, and star ratings measure likeability more than teaching.
+- **Finding the right peer is hard.** Subject-only matching ignores real skill level, language,
+  availability and whether the learner has the prerequisites.
+- **Self-reported skill levels are unreliable**, and star ratings show likeability more than learning.
+- **One-way teaching has no reward.** If a strong student teaches and gets nothing back, they leave.
 - **Direct swaps rarely line up.** A wants what B has, but B rarely wants what A has.
-- **Learners jump ahead.** Without prerequisites, a session on Machine Learning fails if the learner doesn't know Statistics.
+- **Tutor time gets wasted** on learners who have already mastered a topic or are stuck because of
+  a missing prerequisite.
 
-## Proposed solution
+## Releases at a glance
 
-SkillCircle builds a personal model of what each student knows, and uses it to recommend peers,
-gate learning by prerequisites, measure real teaching effectiveness, and clear reciprocal exchanges
-across the whole campus.
+| Part | MVP (rule-based) | v2 (learned / optimised) |
+|---|---|---|
+| Skill tree | Prerequisite DAG from [synthetic/skills.json](synthetic/skills.json), readiness checks | LLM extraction of prerequisites for new skills, embedding dedup |
+| Assessment | LLM quiz generator → reviewed question bank; BKT with fixed parameters | BKT parameters fitted with `pyBKT`, validated on ASSISTments |
+| Matching | Weighted rule-based score with hard filters and shown reasons | LightGBM LambdaRank on the same features; MVP score is the baseline |
+| Exchange | Mutual (2-person) and 3-person cycles, greedy selection | ILP clearing with fairness terms |
+| Credits & hours | Ledger, confirmed learning hours, capped rating multiplier, graduation and stall rules | Learning gain in the multiplier; balances in the ILP fairness objective |
+| Teaching effectiveness | Average learning gain per teacher per topic | Shrinkage for teachers with few sessions; LambdaRank feature |
+| AI tools | Quiz generator; study plan generator that walks the skill tree and names a peer per step | Study plan re-plans as mastery changes |
 
-```
-learn → quiz → mastery update → unlocks teaching → better exchange matches → learn more
-```
+## MVP modules
 
-## The five core modules
+### 1. Profiles and skill tree
 
-| # | Module | Technique | What it produces |
-|---|--------|-----------|------------------|
-| 1 | **Skill graph** | Seed tree + LLM-extracted prerequisites, embedding-based dedup | Prerequisite DAG of skills ([synthetic/skills.json](synthetic/skills.json) is the seed) |
-| 2 | **Knowledge tracing** | Bayesian Knowledge Tracing (`pyBKT`) in the app; Deep Knowledge Tracing offline for comparison | P(student knows skill) for every student × skill |
-| 3 | **Search & ranking** | Stage 1: GraphSAGE retrieval (LightGCN baseline). Stage 2: LightGBM LambdaRank re-ranker | Ranked list of teachers for a learner's request |
-| 4 | **Reciprocal exchange matching** | Exchange cycles (≤ 3) on a directed graph, ILP clearing (greedy baseline), time credits for chains | Weekly set of fair exchange sessions |
-| 5 | **Teaching effectiveness** | Learning gain = post-quiz − pre-quiz, aggregated per teacher | Score that replaces star ratings in ranking |
+A profile holds education level, languages (Hindi, English and Tamil for now, one marked
+preferred), availability (7 days × morning,
+afternoon, evening), skills to teach and skills to learn with a target level.
 
-### How they connect
+Skills form a **prerequisite DAG** (e.g. Machine Learning ← Pandas, Statistics, Linear Algebra).
+**Readiness** for a skill = the learner's lowest mastery among its prerequisites. A learner who is
+not ready is shown which prerequisites to learn first.
 
-```
-              ┌────────────── Skill graph (1) ───────────────┐
-              │ prerequisites                    core skills │
-              ▼                                              ▼
- quizzes → Knowledge tracing (2) ── mastery ──▶ Search & ranking (3)
-              ▲                                      │ match scores
-              │ post-quiz                            ▼
-       sessions ◀──────────────────── Reciprocal exchange matching (4)
-              │
-              └─▶ Teaching effectiveness (5) ── learning gain ──▶ Search & ranking (3)
-```
+### 2. Assessment: question bank and Bayesian Knowledge Tracing
 
-### Search pipeline (module 3)
+- **Quiz generator (AI):** an LLM generates questions per skill and difficulty, with options, answer
+  and explanation. A reviewer approves them into the **question bank**. Quizzes used for scoring
+  come only from the reviewed bank, so before and after quizzes are comparable.
+- **Placement quiz** when a student adds a skill (to teach or to learn).
+- **Pre- and post-session quiz** (3 and 5 questions) for every session.
+- **BKT** updates P(student knows skill) after each answer. MVP uses fixed parameters per skill
+  (prior from placement, learn 0.15, guess 0.2, slip 0.1), so juniors can follow each update by hand.
+- A child skill's mastery is capped by its prerequisites (prerequisite mastery + 0.15).
 
-1. **Retrieval** — GraphSAGE learns embeddings for users and skills from the graph
-   (user–teaches→skill, user–wants→skill, user–session→user). It is *inductive*, so new students
-   get an embedding from their profile immediately (cold start). LightGCN is the comparison baseline.
-   Top ~100 candidates by embedding similarity.
-2. **Re-ranking** — LightGBM `LGBMRanker(objective="lambdarank")` scores each (learner, candidate) pair on:
-   core-skill coverage, teacher mastery, learner readiness, availability overlap, GNN similarity,
-   teaching-effectiveness score. Labels come from outcomes: 0 ignored · 1 booked · 2 completed · 3 completed with good learning gain.
-3. **Baseline** — the hand-weighted score, so every model has something to beat.
+**Mastery thresholds** (one number, easy to reason about):
 
-### Exchange matching (module 4)
+| Mastery | Meaning |
+|---|---|
+| ≥ 0.85 | **Mastered**: may list the skill to teach; no more learner sessions in it ("graduated") |
+| < 0.85 | Learner in that skill |
 
-Modelled on **kidney exchange** (Roth, Sönmez & Ünver 2004; Abraham, Blum & Sandholm 2007):
-edge A→B if A can teach something B wants, weighted by the ranker's score. Find all cycles of
-length ≤ 3, then choose disjoint cycles maximising total score (ILP with PuLP). Fairness terms
-boost students who have taught more than they learned. Leftover students are served by
-time-credit chains. A greedy solver is the baseline.
+Self-reported levels are kept for display only; listing a skill to teach requires the quiz.
 
-### Knowledge tracing (module 2)
+### 3. Credits and learning hours
 
-BKT in production: four interpretable parameters per skill (prior, learn, guess, slip), works with
-little data. Its weakness (skills treated independently) is covered by the skill graph: a child
-skill's mastery is capped by its prerequisites. DKT (LSTM) is trained offline on the public
-ASSISTments dataset and on the synthetic data to compare AUC.
+**Learning hours** are on-platform session hours **confirmed by both people**, grouped by
+skill-tree topic. Nothing outside the app is tracked.
+
+**Credits are currency**: earned by teaching, spent on learning. They are not a measure of skill
+(that is the teaching score, module 5).
+
+| Rule | MVP value (tunable) |
+|---|---|
+| Spend | 1 credit per learning hour |
+| Earn | `hours × multiplier` for every teaching hour |
+| Multiplier | `clamp(0.75 + 0.5·(rating − 1)/4 + loop_bonus, 0.75, 1.5)` |
+| Loop bonus | +0.25 if the teacher learned that topic on SkillCircle (learn → teach loop) |
+| Starter credits | 3 on sign-up, so new students can book their first sessions |
+| Earning cap | 10 credits per week |
+| Same-pair limit | From the 4th session in 30 days between the same teacher and learner in the same direction, the multiplier is halved |
+| Credit-eligible sessions | Only sessions with a pre- and post-quiz and hours confirmed by both |
+| No-show | The absent person loses 1 credit; the other is refunded |
+| Exchange cycles | Credit-neutral: each member teaches and learns the same hours |
+
+Why these rules: every teaching hour is rewarded (not only learn-then-teach, or students who already
+knew a skill earn nothing); ratings can raise credits only within a cap (friends trading 5-star
+reviews can't farm); same-pair limits and quiz requirements block fake sessions.
+
+**Expected hours per topic** scale with difficulty: `expected_hours = 4 + 16 × difficulty`
+(Git ≈ 7 h, Deep Learning ≈ 17 h).
+
+**Cutoff rules** separate two different situations:
+
+| Situation | Signal | What happens |
+|---|---|---|
+| Mastered | Mastery ≥ 0.85 | Graduated: can't book learner sessions in the topic; prompted to teach it for credits |
+| Stuck | Hours ≥ expected hours and mastery rose < 0.1 over the last 3 sessions | Not banned. The app shows weak prerequisites, regenerates the study plan and suggests another teacher. New sessions unlock after the learner passes the weakest prerequisite's quiz. |
+
+### 4. Matching (rule-based)
+
+**Hard filters** — a candidate teacher must:
+1. have mastered the skill (mastery ≥ 0.85),
+2. have mastery at least 0.2 above the learner's,
+3. share at least one language with the learner,
+4. not be the learner, and the learner must not be graduated or stuck in that skill.
+
+**Score** (0–100) from factors on a 0–1 scale. Learners are **beginners** in a topic while their
+hours are under 30% of its expected hours; beginners get the highest-rated explainers first.
+
+| Factor | How it's computed | Beginner weight | Continuing weight |
+|---|---|---|---|
+| Teaching score | Teacher's average learning gain in this topic (0.5 if no history) | 30 | 15 |
+| Level fit | `1 − |gap − 0.3| / 0.3`, clipped to 0–1, where gap = teacher − learner mastery | 20 | 30 |
+| Reliability | Teacher's share of sessions attended | 15 | 15 |
+| Availability overlap | Shared free slots ÷ learner's free slots | 15 | 15 |
+| Language preference | 1 if the preferred languages match, else 0.5 | 10 | 10 |
+| Goal fit | 1 if teacher mastery ≥ learner's target (level 3 / 4 / 5 = mastery 0.6 / 0.75 / 0.9), else 0 | 10 | 15 |
+
+Level fit targets a teacher about one step ahead (0.3 mastery). This follows Vygotsky's *zone of
+proximal development*: a near-peer a step ahead explains better than someone far beyond the learner.
+The top 2 factors are shown as the "why this match" reasons.
+
+**Match types:** one-way (paid with credits) and mutual (both teach; credit-neutral).
+
+### 5. Teaching effectiveness
+
+Learning gain per session = post-quiz score − pre-quiz score. A teacher's score in a topic is
+the average gain over their sessions in it, shown once they have at least 3 sessions (0.5 before
+that). It replaces star ratings as the main quality signal in matching.
+
+### 6. Group exchange: 3-person cycles
+
+Kidney-exchange style (Roth, Sönmez & Ünver 2004): build a directed graph with edge A→B when A passes
+the hard filters for something B wants, weighted by the match score.
+
+1. Find all 2-cycles (mutual matches) and 3-cycles.
+2. **Greedy selection**: sort cycles by total score, take a cycle if none of its members is already taken.
+3. **Acceptance**: every member must accept within 48 hours, or the cycle dissolves.
+4. **Scheduling**: each pair schedules separately (A→B, B→C, C→A). The three never need a common slot,
+   only each teaching pair does.
+5. **Dropout**: if one member drops out, the cycle dissolves and the others fall back to one-way
+   matches paid with credits.
+
+**Known MVP issues**, fixed by ILP in v2: greedy can lock in one high-scoring cycle that blocks two
+cycles worth more together; selection ignores fairness (who has waited longest, credit balance);
+a student who appears in many cycles is decided by order, not optimally.
+
+### 7. AI tools
+
+- **Quiz generator** (module 2) fills the reviewed question bank and gives learners practice quizzes.
+- **Study plan generator**: the learner enters a goal skill, available hours per week and a target
+  date. The plan walks the skill tree from the learner's current mastery to the goal, puts the
+  prerequisites in order, estimates hours from the expected-hours rule, and **names a recommended peer
+  for each step** from the matching module. The LLM writes the practice activities and revision
+  suggestions. Learners can edit the plan. A plain chatbot can't do this because it doesn't know the
+  platform's peers or the learner's mastery.
+
+## v2 release
+
+| Upgrade | What changes | Fixes |
+|---|---|---|
+| **LambdaRank** | LightGBM `LGBMRanker(objective="lambdarank")` learns factor weights from outcomes (0 ignored · 1 booked · 2 completed · 3 completed with good gain); position bias corrected | Hand-guessed weights |
+| **ILP exchange clearing** | One binary variable per cycle (length ≤ 3); maximise total score + fairness bonus (wait time, give/get balance); each student in ≤ 1 cycle per week; solved with PuLP | Greedy blocking, unfair selection |
+| **Fitted BKT** | `pyBKT` fits prior/learn/guess/slip per skill; checked on ASSISTments; DKT as an optional offline comparison | Hand-set parameters |
+| **Teaching score shrinkage** | Average gain pulled toward the overall mean for teachers with few sessions | Noisy scores from 3–5 question quizzes |
+| **Credit multiplier with learning gain** | `0.5 + 0.25·rating/5 + 0.25·gain + loop_bonus`, same cap | Rating-only multiplier |
+| **LLM prerequisite extraction** | New skills get prerequisites as JSON, cached; embedding dedup ("JS" = "JavaScript") | Hand-maintained skill tree |
+| **Adaptive study plan** | Re-plans when mastery or stuck status changes | Static plan |
+
+## Database (MVP)
+
+`Users` (with role: student/admin) · `StudentProfiles` · `UserLanguages` · `Availability` ·
+`Skills` · `SkillPrerequisites` · `SkillsOffered` · `LearningGoals` · `QuestionBank` ·
+`QuizAttempts` · `Mastery` · `MatchRequests` · `ExchangeCycles` · `ExchangeCycleMembers` ·
+`Sessions` (confirmed hours) · `Reviews` · `CreditLedger` · `StudyPlans` · `Notifications` · `Reports` (safety)
+
+## Trust and safety
+
+College-email sign-up, report and block, no-show penalties, quiz and progress data visible only to
+the student and their session partners, consent at sign-up.
 
 ## Data strategy: synthetic campus
 
-A new app has no history, and modules 2–5 need it. [synthetic/generate.py](synthetic/generate.py)
-simulates a semester on a campus with a **known hidden truth**:
+[synthetic/generate.py](synthetic/generate.py) simulates a semester with a **known hidden truth**
+(ability, teaching quality, reliability, likeability, over-claiming), noisy self-reports, BKT-style
+quizzes, searches with position bias, bookings, no-shows and learning gain. `out/observed/` is
+what the app could log (train on it); `out/truth/` is hidden (evaluate on it).
 
-- Hidden traits per student: ability, teaching quality, reliability, likeability, over-claiming bias.
-- Hidden mastery per skill, capped by prerequisites; self-reported levels are noisy and inflated.
-- Quizzes emitted BKT-style (guess/slip per skill) from the hidden mastery.
-- Searches shown in a naive order (so **position bias** exists), bookings driven by hidden utility,
-  no-shows, learning gain that depends on teacher quality and learner readiness.
-- Ratings driven partly by likeability, so the data can show learning gain beats star ratings.
-- First-years join mid-semester (cold start). Good learners start listing skills they learned (learn → teach loop).
-
-Output is split: `out/observed/` (what the app can log — train on this) and `out/truth/`
-(hidden variables — evaluate on this). Because the truth is known, every model can be scored on
-whether it recovers it, not just on fitting noise.
-
-**Limits, stated honestly:** synthetic data proves the pipeline works and that models recover
-signal; it does not prove real-world accuracy. To close the gap: calibrate parameters against
-ASSISTments, then run a small pilot with classmates and compare distributions.
+It proves the pipeline works and that models recover the truth. It can't prove real-world accuracy,
+so v2 compares against ASSISTments and a small pilot. BKT-vs-DKT comparisons are done on
+ASSISTments only, because the generator emits quizzes the way BKT assumes.
 
 ```powershell
-pip install -r requirements.txt
 python synthetic/generate.py --students 600 --weeks 12 --seed 42
+python synthetic/replay_credits.py
+```
+
+Every column and assumption is documented in [synthetic/DATA_CARD.md](synthetic/DATA_CARD.md).
+The replay settles every session with the MVP credit rules ([core/credits.py](core/credits.py)) and
+reports the economy's health. First result: with 3 starter credits, 22% of sessions would be blocked;
+with 6, 4%. The starter value is to be decided before M5.
+
+## Getting started
+
+Setup, layout and coding conventions are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m pytest
 ```
 
 ## Tech stack
 
 | Layer | Choice |
-|-------|--------|
+|---|---|
 | Frontend | React |
 | Backend | Python Flask |
-| Database | MySQL (skill prerequisites as an adjacency table; graph loaded into NetworkX in memory) |
-| ML | LightGBM, PyTorch Geometric (GraphSAGE, LightGCN), pyBKT, PyTorch (DKT) |
-| Optimisation | NetworkX (cycle enumeration), PuLP (ILP) |
-| LLM | Prerequisite extraction for new skills, quiz question generation |
+| Database | MySQL (skill graph as an adjacency table, loaded into NetworkX) |
+| MVP logic | Plain Python: BKT update, rule-based score, cycle finding (NetworkX) |
+| v2 ML | LightGBM, pyBKT, PuLP, PyTorch (optional DKT) |
+| LLM | Quiz generation, study-plan activities; v2: prerequisite extraction |
 
-## Evaluation plan
+## Evaluation
 
-| Module | Metric | Baseline |
-|--------|--------|----------|
-| Knowledge tracing | AUC on next-answer prediction; correlation with true mastery | Fraction-correct average |
-| Retrieval | Recall@100 | Skill-keyword match |
-| Ranking | NDCG@10, Precision@5 | Hand-weighted score |
-| Exchange matching | Sessions matched, total score, fairness (give/get balance), runtime | Greedy |
-| Teaching effectiveness | Correlation with true teaching quality | Average star rating |
+| Area | MVP | v2 |
+|---|---|---|
+| Functional | Registration, profiles, one-way / mutual matching, 3-cycle found, ranking follows the rules, booking, quiz results stored per user and skill, credit ledger balances | Same |
+| Matching | Rule-based score vs subject-only matching on synthetic data: acceptance and completion rate, learning gain | LambdaRank vs rule-based: NDCG@10, Precision@5 |
+| Assessment | Mastery correlation with synthetic truth | Fitted BKT vs fixed: next-answer AUC on ASSISTments |
+| Exchange | Students matched per week by greedy | ILP vs greedy: matches, total score, fairness, runtime |
+| Teaching score | Correlation with true teaching quality vs star ratings | Same with shrinkage |
+| Credit economy | Balance distribution (Gini), earn vs spend per week, share of students stuck at 0 | Same with fairness term |
 
-## Deferred deliverables (back pocket)
+Results are reported only after actual testing.
 
-- **Session intelligence** — Whisper transcription, topic segmentation, auto quiz, misconception detection.
-- **RAG doubt assistant** — chatbot over a learner's past session notes, hands off to a peer when unsure.
+## Limitations
+
+- Mastery comes from short quizzes, so it is an estimate.
+- Skills like guitar or public speaking are hard to quiz; they rely on reviews more.
+- A small campus means few teachers for niche skills; launch with a few popular domains.
+- LLM-generated questions and plans can contain errors; questions are reviewed before use.
+- Credit values and thresholds are starting points to tune in the pilot.
+
+## Future scope (needs scale)
+
+- **GNN retrieval** (GraphSAGE, LightGCN baseline): only useful with many campuses or thousands of
+  teachers per skill and a centralised system with GPU compute. On one campus, scoring every
+  candidate directly is faster and at least as accurate.
+- **Tutor marketplace**: paid, tiered tutors only make sense at scale, with integrated payments
+  and qualification checks; it would also pull learners away from peers on a single campus.
+- **Session intelligence**: Whisper transcription, topic segmentation, misconception detection.
+- **RAG doubt assistant** over a learner's past session notes, handing off to a peer when unsure.
 
 ## Repository layout
 
 ```
 README.md            this plan
-TASKS.md             ordered task list per module
-kg.json              knowledge graph of the project's concepts, modules and decisions
-index.json           comments and docstrings from the codebase, mapped to files (generated)
+CONTRIBUTING.md      setup, layout, coding conventions
+TASKS.md             ordered task list (MVP, then v2)
+kg.json              knowledge graph of modules, techniques and decisions
+index.json           comments and docstrings mapped to files (generated)
+requirements.txt     Python dependencies
+core/
+  credits.py         credit rules (pure logic, shared by the app and the replay)
+  test_credits.py    hand-worked tests
 tools/build_index.py regenerates index.json
 synthetic/
   skills.json        seed skill graph (prerequisite DAG)
   generate.py        synthetic campus generator
+  replay_credits.py  settles generated sessions with core/credits.py
+  DATA_CARD.md       every column and assumption
   out/               generated data (git-ignored)
 ```
 
@@ -147,6 +285,7 @@ synthetic/
 - Abraham, Blum, Sandholm. *Clearing Algorithms for Barter Exchange Markets.* ACM EC, 2007.
 - Corbett, Anderson. *Knowledge Tracing.* User Modeling and User-Adapted Interaction, 1994.
 - Piech et al. *Deep Knowledge Tracing.* NeurIPS, 2015.
-- Hamilton, Ying, Leskovec. *Inductive Representation Learning on Large Graphs (GraphSAGE).* NeurIPS, 2017.
-- He et al. *LightGCN.* SIGIR, 2020.
 - Burges. *From RankNet to LambdaRank to LambdaMART.* Microsoft Research Tech Report, 2010.
+- Vygotsky. *Mind in Society* (zone of proximal development), 1978.
+- Hamilton, Ying, Leskovec. *GraphSAGE.* NeurIPS, 2017 (future scope).
+- He et al. *LightGCN.* SIGIR, 2020 (future scope).
