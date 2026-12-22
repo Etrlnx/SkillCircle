@@ -67,10 +67,12 @@ def create_app(test_config=None):
 
     from .api import bp as api_bp
     from .auth import bp as auth_bp
+    from .quizzes import bp as quizzes_bp
     from .sessions import bp as sessions_bp
     app.register_blueprint(auth_bp)
     app.register_blueprint(api_bp)
     app.register_blueprint(sessions_bp)
+    app.register_blueprint(quizzes_bp)
 
     @app.errorhandler(HTTPException)
     def json_error(e):

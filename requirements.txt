@@ -3,3 +3,4 @@ pandas
 pytest
 flask
 flask-sqlalchemy
+anthropic

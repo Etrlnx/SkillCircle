@@ -1,6 +1,7 @@
-"""Profile, skills and skill-tree endpoints (M3)."""
+"""Profile, skills and skill-tree endpoints (M3); mastery and the teaching requirement (M4)."""
 from flask import Blueprint, abort, g, jsonify
 
+from core.bkt import apply_cap
 from core.skill_tree import MASTERED, SkillTree
 
 from .auth import admin_required, json_body, login_required
@@ -21,7 +22,9 @@ def load_skills():
 
 
 def mastery_of(user_id):
-    return {m.skill_id: m.p_known for m in Mastery.query.filter_by(user_id=user_id)}
+    """Effective mastery: the stored BKT estimates, each capped by its prerequisites."""
+    raw = {m.skill_id: m.p_known for m in Mastery.query.filter_by(user_id=user_id)}
+    return apply_cap(raw, load_skills()[1])
 
 
 def int_in(value, low, high, what):
@@ -68,7 +71,10 @@ def add_skill():
 def get_profile():
     uid = g.user.id
     profile = db.session.get(StudentProfile, uid)
+    listed = {x.skill_id for model in (SkillOffered, LearningGoal) for x in model.query.filter_by(user_id=uid)}
+    assessed = {m.skill_id for m in Mastery.query.filter_by(user_id=uid)}
     return jsonify(
+        placement_needed=sorted(listed - assessed),
         name=profile.name,
         education_level=profile.education_level,
         languages=[dict(language=l.language, preferred=l.preferred) for l in UserLanguage.query.filter_by(user_id=uid)],
@@ -119,7 +125,10 @@ def update_profile():
 @bp.put("/profile/skills")
 @login_required
 def update_skills():
-    """Replace the skills a user teaches (level 1-5) and wants to learn (target 3-5)."""
+    """Replace the skills a user teaches (level 1-5) and wants to learn (target 3-5).
+
+    Teaching a skill needs quiz mastery (README "Assessment"); the reported level is only displayed.
+    """
     data = json_body()
     offered, goals = data.get("offered", []), data.get("goals", [])
     if not isinstance(offered, list) or not isinstance(goals, list):
@@ -138,6 +147,10 @@ def update_skills():
         abort(400, "a skill can't be both taught and learned")
 
     uid = g.user.id
+    mastery = mastery_of(uid)
+    unproven = sorted(k for k in teach if mastery.get(k, 0.0) < MASTERED)
+    if unproven:
+        abort(409, f"pass the quiz before teaching (prerequisites first): {', '.join(unproven)}")
     SkillOffered.query.filter_by(user_id=uid).delete()
     LearningGoal.query.filter_by(user_id=uid).delete()
     db.session.add_all(SkillOffered(user_id=uid, skill_id=k, reported_level=v) for k, v in teach.items())

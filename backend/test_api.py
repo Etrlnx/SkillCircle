@@ -57,8 +57,11 @@ def test_profile_round_trip_and_validation(client):
         assert client.put("/api/profile", json=b).status_code == 400
 
 
-def test_skills_teach_and_learn(client):
-    signup(client)
+def test_skills_teach_and_learn(app, client):
+    uid = signup(client).json["id"]
+    with app.app_context():
+        db.session.add(Mastery(user_id=uid, skill_id="python_basics", p_known=0.9))
+        db.session.commit()
     ok = dict(offered=[dict(skill="python_basics", reported_level=4)], goals=[dict(skill="pandas", target_level=4)])
     r = client.put("/api/profile/skills", json=ok)
     assert r.status_code == 200 and r.json["goals"] == [dict(skill="pandas", target_level=4)]

@@ -113,6 +113,20 @@ class Question(db.Model):
                       one_of("status", ("pending", "approved", "rejected")))
 
 
+class Quiz(db.Model):
+    """An issued quiz and the questions it asked; answers are recorded as QuizAttempt rows."""
+    __tablename__ = "quizzes"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False)
+    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id"))
+    kind = db.Column(db.String(10), nullable=False)
+    question_ids = db.Column(db.JSON, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=now)
+    submitted_at = db.Column(db.DateTime)
+    __table_args__ = (one_of("kind", ("placement", "pre", "post", "practice")),)
+
+
 class QuizAttempt(db.Model):
     __tablename__ = "quiz_attempts"
     id = db.Column(db.Integer, primary_key=True)
