@@ -29,7 +29,7 @@ export default function AuthPage({ mode }) {
   }
 
   return (
-    <form className="card narrow" onSubmit={submit}>
+    <form className="card narrow stagger" onSubmit={submit}>
       <h1>{signup ? 'Create your account' : 'Log in'}</h1>
       {signup && (
         <label>Name<input value={form.name} onChange={set('name')} required autoComplete="name" /></label>

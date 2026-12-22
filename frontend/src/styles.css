@@ -37,7 +37,11 @@ h3 { font-size: 0.95rem; margin: 1.2rem 0 0.4rem; }
 
 .page { padding: 1.5rem; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1.5rem; max-width: 760px; margin: 0 auto; }
-.card.narrow { max-width: 400px; margin-top: 3rem; }
+.card.narrow { width: 100%; max-width: 400px; }
+
+/* login / sign-up sits in the middle of the space under the header */
+#root { min-height: 100dvh; display: flex; flex-direction: column; }
+.page:has(> .card.narrow) { flex: 1; display: grid; place-items: center; }
 
 label { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 1rem; font-weight: 500; }
 label.check { flex-direction: row; align-items: center; gap: 0.5rem; font-weight: 400; margin-bottom: 0; }
@@ -100,6 +104,27 @@ button.theme-toggle {
 }
 
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.5s; }
+
+/* phones: title centred on the top row, toggle in the corner, links wrap below */
+@media (max-width: 600px) {
+  .header { position: relative; flex-wrap: wrap; justify-content: center; gap: 0.5rem 1rem; padding: 0.75rem 1rem; }
+  .brand { width: 100%; text-align: center; line-height: 36px; }
+  .header nav { flex: none; }
+  button.theme-toggle { position: absolute; top: 0.75rem; right: 1rem; margin: 0; }
+}
+
+/* login / sign-up: items fade in one after another, top to bottom */
+@media (prefers-reduced-motion: no-preference) {
+  .stagger, .stagger > :not(.error) { animation: fade-in 0.5s ease-out both; }
+  .stagger > :nth-child(1) { animation-delay: 0.1s; }
+  .stagger > :nth-child(2) { animation-delay: 0.2s; }
+  .stagger > :nth-child(3) { animation-delay: 0.3s; }
+  .stagger > :nth-child(4) { animation-delay: 0.4s; }
+  .stagger > :nth-child(5) { animation-delay: 0.5s; }
+  .stagger > :nth-child(6) { animation-delay: 0.6s; }
+  .stagger > :nth-child(n+7) { animation-delay: 0.7s; }
+}
+@keyframes fade-in { from { opacity: 0; transform: translateY(-12px); } }
 
 @media (max-width: 900px) {
   .tree-page { grid-template-columns: 1fr; }
