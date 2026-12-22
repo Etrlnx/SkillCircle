@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
+import { useT } from '../i18n.js'
 
 const TITLES = { placement: 'Placement quiz', practice: 'Practice quiz', pre: 'Pre-session quiz', post: 'Post-session quiz' }
 
 export default function Quiz() {
+  const t = useT()
   const { kind } = useParams()
   const [params] = useSearchParams()
   const skill = params.get('skill'), session = Number(params.get('session'))
@@ -36,43 +38,44 @@ export default function Quiz() {
     }
   }
 
-  const back = <p><Link to={session ? '/sessions' : '/skills'}>Back to {session ? 'sessions' : 'skill tree'}</Link></p>
-  if (!quiz) return <div className="card">{error ? <><p className="error" role="alert">{error}</p>{back}</> : <p>Loading…</p>}</div>
+  const back = <p><Link to={session ? '/sessions' : '/skills'}>{t(session ? 'Back to sessions' : 'Back to skill tree')}</Link></p>
+  if (!quiz) return <div className="card">{error ? <><p className="error" role="alert">{t(error)}</p>{back}</> : <p>{t('Loading…')}</p>}</div>
 
   return (
     <form className="card" onSubmit={submit}>
-      <h1>{TITLES[kind]}</h1>
+      <h1>{t(TITLES[kind])}</h1>
       {quiz.questions.map((q, i) => {
         const review = result?.review?.find((r) => r.id === q.id)
         return (
           <fieldset key={q.id} disabled={!!result}>
-            <legend>Question {i + 1} of {quiz.questions.length}</legend>
+            <legend>{t('Question {number} of {total}', { number: i + 1, total: quiz.questions.length })}</legend>
             <p className="prompt">{q.prompt}</p>
             {q.options.map((option, j) => (
               <label className="check option" key={j}>
                 <input type="radio" name={`q${q.id}`} required checked={answers[i] === j}
                        onChange={() => setAnswers({ ...answers, [i]: j })} />
                 {option}
-                {review?.answer_index === j && <strong className="ok">✓ correct answer</strong>}
+                {review?.answer_index === j && <strong className="ok">{t('✓ correct answer')}</strong>}
               </label>
             ))}
             {review && (
               <p className={review.correct ? 'ok' : 'error'}>
-                {review.correct ? 'Right.' : 'Not quite.'} <span className="muted">{review.explanation}</span>
+                {t(review.correct ? 'Right.' : 'Not quite.')} <span className="muted">{review.explanation}</span>
               </p>
             )}
           </fieldset>
         )
       })}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className="error" role="alert">{t(error)}</p>}
       {result ? (
         <>
           <p role="status">
-            You got <strong>{result.score} of {result.total}</strong>. Your mastery is {Math.round(result.mastery * 100)}%.
+            <strong>{t('You got {score} of {total}.', result)}</strong>{' '}
+            {t('Your mastery is {percent}.', { percent: `${Math.round(result.mastery * 100)}%` })}
           </p>
           {back}
         </>
-      ) : <button disabled={busy}>Submit answers</button>}
+      ) : <button disabled={busy}>{t('Submit answers')}</button>}
     </form>
   )
 }

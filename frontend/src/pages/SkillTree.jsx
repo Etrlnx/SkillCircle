@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api.js'
+import { useT } from '../i18n.js'
 
 const W = 160, H = 40, GAP_X = 70, GAP_Y = 12, PAD = 10
 
@@ -36,6 +37,7 @@ function layout(nodes) {
 }
 
 export default function SkillTree() {
+  const t = useT()
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [selected, setSelected] = useState(null)
@@ -49,8 +51,8 @@ export default function SkillTree() {
 
   const view = useMemo(() => data && { ...layout(data.nodes), byId: Object.fromEntries(data.nodes.map((n) => [n.id, n])) }, [data])
 
-  if (error) return <p className="error">{error}</p>
-  if (!data) return <p>Loading…</p>
+  if (error) return <p className="error">{t(error)}</p>
+  if (!data) return <p>{t('Loading…')}</p>
 
   const { pos, width, height, byId } = view
   const node = selected && byId[selected]
@@ -60,19 +62,19 @@ export default function SkillTree() {
   return (
     <div className="tree-page">
       <section className="card tree-card">
-        <h1>Skill tree</h1>
+        <h1>{t('Skill tree')}</h1>
         <p className="muted">
-          Prerequisites are on the left. Click a skill to see what you need first.
-          {noMastery && ' Mastery comes from quizzes: pick a skill and take its placement quiz.'}
+          {t('Prerequisites are on the left. Click a skill to see what you need first.')}
+          {noMastery && ` ${t('Mastery comes from quizzes: pick a skill and take its placement quiz.')}`}
         </p>
         <div className="legend">
-          <span className="swatch mastered" /> Mastered ({pct(data.mastered_threshold)}+)
-          <span className="swatch progress" /> In progress
-          <span className="swatch none" /> Not started
-          <span className="swatch goal" /> Your goal
+          <span><span className="swatch mastered" /> {t('Mastered ({percent}+)', { percent: pct(data.mastered_threshold) })}</span>
+          <span><span className="swatch progress" /> {t('In progress')}</span>
+          <span><span className="swatch none" /> {t('Not started')}</span>
+          <span><span className="swatch goal" /> {t('Your goal')}</span>
         </div>
         <div className="tree-scroll">
-          <svg width={width} height={height} role="group" aria-label="Skill tree">
+          <svg width={width} height={height} role="group" aria-label={t('Skill tree')}>
             {data.nodes.flatMap((n) => n.prereqs.map((p) => {
               const a = pos[p], b = pos[n.id]
               const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2, mid = (x1 + x2) / 2
@@ -86,12 +88,12 @@ export default function SkillTree() {
               return (
                 <g key={n.id} className={classes.filter(Boolean).join(' ')} transform={`translate(${x},${y})`}
                    tabIndex={0} role="button" aria-pressed={n.id === selected}
-                   aria-label={`${n.name}, mastery ${pct(n.mastery)}`}
+                   aria-label={t('{name}, mastery {percent}', { name: n.name, percent: pct(n.mastery) })}
                    onClick={() => setSelected(n.id)}
                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected(n.id) } }}>
                   <rect width={W} height={H} rx={6} />
                   <text x={10} y={17}>{n.name}</text>
-                  <text x={10} y={32} className="sub">{pct(n.mastery)}{n.offered ? ' · teaching' : ''}</text>
+                  <text x={10} y={32} className="sub">{pct(n.mastery)}{n.offered ? ` · ${t('teaching')}` : ''}</text>
                 </g>
               )
             })}
@@ -103,25 +105,25 @@ export default function SkillTree() {
         {node ? (
           <>
             <h2>{node.name}</h2>
-            <p className="muted">{node.domain} · difficulty {node.difficulty}</p>
+            <p className="muted">{node.domain} · {t('difficulty {level}', { level: node.difficulty })}</p>
             <dl>
-              <dt>Your mastery</dt><dd>{pct(node.mastery)}{node.mastered && ' (mastered)'}</dd>
-              <dt>Readiness</dt><dd>{pct(node.readiness)} <span className="muted">(your weakest prerequisite)</span></dd>
+              <dt>{t('Your mastery')}</dt><dd>{pct(node.mastery)}{node.mastered && ` ${t('(mastered)')}`}</dd>
+              <dt>{t('Readiness')}</dt><dd>{pct(node.readiness)} <span className="muted">{t('(your weakest prerequisite)')}</span></dd>
             </dl>
             <p className="row">
-              <Link to={`/quiz/placement?skill=${node.id}`}>Placement quiz</Link>
-              <Link to={`/quiz/practice?skill=${node.id}`}>Practice</Link>
+              <Link to={`/quiz/placement?skill=${node.id}`}>{t('Placement quiz')}</Link>
+              <Link to={`/quiz/practice?skill=${node.id}`}>{t('Practice')}</Link>
             </p>
-            <h3>Prerequisites not mastered yet</h3>
+            <h3>{t('Prerequisites not mastered yet')}</h3>
             {node.missing.length ? (
               <ul>{node.missing.map((id) => <li key={id}>{byId[id].name} ({pct(byId[id].mastery)})</li>)}</ul>
-            ) : <p className="muted">None. You're ready for this skill.</p>}
-            <h3>Learning path</h3>
+            ) : <p className="muted">{t("None. You're ready for this skill.")}</p>}
+            <h3>{t('Learning path')}</h3>
             {node.path.length ? (
               <ol>{node.path.map((id) => <li key={id}>{byId[id].name}</li>)}</ol>
-            ) : <p className="muted">Nothing left: you've mastered it.</p>}
+            ) : <p className="muted">{t("Nothing left: you've mastered it.")}</p>}
           </>
-        ) : <p className="muted">Select a skill.</p>}
+        ) : <p className="muted">{t('Select a skill.')}</p>}
       </aside>
     </div>
   )

@@ -46,15 +46,16 @@ def test_signup_rules(app, client):
 def test_profile_round_trip_and_validation(client):
     signup(client)
     body = dict(name="Asha R", education_level="B.Tech year 2",
-                languages=[dict(language="tamil", preferred=True), dict(language="english", preferred=False)],
+                languages=[dict(language="tamil"), dict(language="english")],
                 availability=[[0, 2], [5, 0], [5, 0]])
     r = client.put("/api/profile", json=body)
     assert r.status_code == 200
     assert r.json["availability"] == [[0, 2], [5, 0]]                            # duplicates collapsed
     assert {l["language"] for l in r.json["languages"]} == {"tamil", "english"}
+    assert set(client.get("/api/auth/me").json["languages"]) == {"tamil", "english"}  # drives the header selector
 
-    bad = [dict(body, languages=[dict(language="french", preferred=True)]),     # unsupported language
-           dict(body, languages=[dict(language="hindi", preferred=False)]),     # no preferred language
+    bad = [dict(body, languages=[dict(language="french")]),                     # unsupported language
+           dict(body, languages=[]),                                             # no language
            dict(body, availability=[[7, 0]]),                                    # no day 7
            dict(body, name="")]
     for b in bad:

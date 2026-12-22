@@ -77,7 +77,7 @@ def get_profile():
         placement_needed=sorted(listed - assessed),
         name=profile.name,
         education_level=profile.education_level,
-        languages=[dict(language=l.language, preferred=l.preferred) for l in UserLanguage.query.filter_by(user_id=uid)],
+        languages=[dict(language=l.language) for l in UserLanguage.query.filter_by(user_id=uid)],
         availability=sorted([a.day, a.slot] for a in Availability.query.filter_by(user_id=uid)),
         offered=[dict(skill=o.skill_id, reported_level=o.reported_level) for o in SkillOffered.query.filter_by(user_id=uid)],
         goals=[dict(skill=l.skill_id, target_level=l.target_level) for l in LearningGoal.query.filter_by(user_id=uid)],
@@ -87,7 +87,7 @@ def get_profile():
 @bp.put("/profile")
 @login_required
 def update_profile():
-    """Replace name, education level, languages (exactly one preferred) and availability slots."""
+    """Replace name, education level, languages and availability slots."""
     data = json_body()
     name = str(data.get("name", "")).strip()
     if not name or len(name) > 100:
@@ -102,8 +102,6 @@ def update_profile():
     codes = [l.get("language") if isinstance(l, dict) else None for l in languages]
     if any(c not in LANGUAGES for c in codes) or len(set(codes)) != len(codes):
         abort(400, f"languages must be distinct values from {', '.join(LANGUAGES)}")
-    if sum(1 for l in languages if l.get("preferred") is True) != 1:
-        abort(400, "mark exactly one language as preferred")
 
     slots = data.get("availability", [])
     if not isinstance(slots, list) or not all(isinstance(s, list) and len(s) == 2 for s in slots):
@@ -114,8 +112,7 @@ def update_profile():
     profile = db.session.get(StudentProfile, uid)
     profile.name, profile.education_level = name, education
     UserLanguage.query.filter_by(user_id=uid).delete()
-    db.session.add_all(UserLanguage(user_id=uid, language=l["language"], preferred=l.get("preferred") is True)
-                       for l in languages)
+    db.session.add_all(UserLanguage(user_id=uid, language=code) for code in codes)
     Availability.query.filter_by(user_id=uid).delete()
     db.session.add_all(Availability(user_id=uid, day=d, slot=s) for d, s in slots)
     db.session.commit()

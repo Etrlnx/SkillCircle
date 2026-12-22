@@ -38,8 +38,8 @@ The project ships in two releases:
 
 ### 1. Profiles and skill tree
 
-A profile holds education level, languages (Hindi, English and Tamil for now, one marked
-preferred), availability (7 days × morning,
+A profile holds education level, languages (Hindi, English and Tamil for now; the site can be shown in
+any of the ones selected), availability (7 days × morning,
 afternoon, evening), skills to teach and skills to learn with a target level.
 
 Skills form a **prerequisite DAG** (e.g. Machine Learning ← Pandas, Statistics, Linear Algebra).

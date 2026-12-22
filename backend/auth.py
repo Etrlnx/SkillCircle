@@ -10,7 +10,7 @@ from flask import Blueprint, abort, current_app, g, jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from .ledger import give_starter_credits
-from .models import StudentProfile, User, db, now
+from .models import StudentProfile, User, UserLanguage, db, now
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
@@ -55,7 +55,8 @@ def admin_required(view):
 
 def user_json(user):
     profile = db.session.get(StudentProfile, user.id)
-    return dict(id=user.id, email=user.email, role=user.role, name=profile.name if profile else "")
+    return dict(id=user.id, email=user.email, role=user.role, name=profile.name if profile else "",
+                languages=[l.language for l in UserLanguage.query.filter_by(user_id=user.id)])
 
 
 def _log_in(user):

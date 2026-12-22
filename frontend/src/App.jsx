@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api.js'
+import { LangContext, LANGUAGES, LOCALES, useT } from './i18n.js'
 import AuthPage from './pages/AuthPage.jsx'
 import Profile from './pages/Profile.jsx'
 import Quiz from './pages/Quiz.jsx'
@@ -17,6 +18,7 @@ function RequireAuth({ children }) {
 
 // Rounded-square light/dark switch. The choice is remembered; until then the system setting wins.
 function ThemeToggle() {
+  const t = useT()
   const [theme, setTheme] = useState(
     () => localStorage.theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
   )
@@ -31,7 +33,7 @@ function ThemeToggle() {
     if (document.startViewTransition) document.startViewTransition(apply)
     else apply()
   }
-  const label = `Switch to ${dark ? 'light' : 'dark'} mode`
+  const label = t(dark ? 'Switch to light mode' : 'Switch to dark mode')
   return (
     <button type="button" className="theme-toggle" onClick={toggle} aria-label={label} title={label}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -46,7 +48,8 @@ function ThemeToggle() {
   )
 }
 
-function Header() {
+function Header({ lang, onLang }) {
+  const t = useT()
   const { user, setUser } = useAuth()
   const navigate = useNavigate()
   async function logout() {
@@ -60,14 +63,20 @@ function Header() {
       {user && (
         <>
           <nav>
-            <NavLink to="/skills">Skill tree</NavLink>
-            <NavLink to="/sessions">Sessions</NavLink>
-            <NavLink to="/profile">Profile</NavLink>
-            {user.role === 'admin' && <NavLink to="/review">Review</NavLink>}
+            <NavLink to="/skills">{t('Skill tree')}</NavLink>
+            <NavLink to="/sessions">{t('Sessions')}</NavLink>
+            <NavLink to="/profile">{t('Profile')}</NavLink>
+            {user.role === 'admin' && <NavLink to="/review">{t('Review')}</NavLink>}
           </nav>
-          <span className="who">{user.name}{user.role === 'admin' && ' (admin)'}</span>
-          <button className="link" onClick={logout}>Log out</button>
+          <span className="who">{user.name}{user.role === 'admin' && ` (${t('admin')})`}</span>
+          <button className="link" onClick={logout}>{t('Log out')}</button>
         </>
+      )}
+      {user?.languages?.length > 0 && (
+        <select className="lang" aria-label={t('Language')} value={lang} onChange={(e) => onLang(e.target.value)}>
+          {Object.entries(LANGUAGES).filter(([code]) => user.languages.includes(code))
+            .map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+        </select>
       )}
       <ThemeToggle />
     </header>
@@ -82,11 +91,19 @@ export default function App() {
     api('/auth/me').then(setUser).catch(() => setUser(null))
   }, [])
 
+  // The site can be shown in any language ticked on the profile; English when logged out.
+  const [picked, setPicked] = useState(() => localStorage.lang)
+  const spoken = user?.languages ?? []
+  const lang = [picked, 'english', spoken[0]].find((l) => spoken.includes(l)) ?? 'english'
+  const pickLang = (next) => setPicked((localStorage.lang = next))
+  useEffect(() => { document.documentElement.lang = LOCALES[lang] }, [lang])
+
   if (user === undefined) return <p className="page">Loading…</p>
 
   return (
     <AuthContext.Provider value={{ user, setUser }}>
-      <Header />
+      <LangContext.Provider value={lang}>
+      <Header lang={lang} onLang={pickLang} />
       <main className="page">
         <Routes>
           <Route path="/login" element={user ? <Navigate to="/skills" replace /> : <AuthPage key="login" mode="login" />} />
@@ -99,6 +116,7 @@ export default function App() {
           <Route path="*" element={<Navigate to={user ? '/skills' : '/login'} replace />} />
         </Routes>
       </main>
+      </LangContext.Provider>
     </AuthContext.Provider>
   )
 }

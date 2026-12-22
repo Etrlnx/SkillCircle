@@ -47,7 +47,7 @@ class UserLanguage(db.Model):
     __tablename__ = "user_languages"
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     language = db.Column(db.String(20), primary_key=True)
-    preferred = db.Column(db.Boolean, nullable=False, default=False)
+    preferred = db.Column(db.Boolean, nullable=False, default=False)  # unused; kept so existing databases still work
     __table_args__ = (one_of("language", LANGUAGES),)
 
 
