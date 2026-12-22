@@ -83,8 +83,8 @@ export default function App() {
       <Header />
       <main className="page">
         <Routes>
-          <Route path="/login" element={user ? <Navigate to="/skills" replace /> : <AuthPage mode="login" />} />
-          <Route path="/signup" element={user ? <Navigate to="/profile" replace /> : <AuthPage mode="signup" />} />
+          <Route path="/login" element={user ? <Navigate to="/skills" replace /> : <AuthPage key="login" mode="login" />} />
+          <Route path="/signup" element={user ? <Navigate to="/profile" replace /> : <AuthPage key="signup" mode="signup" />} />
           <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
           <Route path="/skills" element={<RequireAuth><SkillTree /></RequireAuth>} />
           <Route path="*" element={<Navigate to={user ? '/skills' : '/login'} replace />} />
