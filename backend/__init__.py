@@ -2,6 +2,7 @@
 
 Run the API in development:   flask --app backend run --debug
 Seed or refresh skills:       flask --app backend seed-skills
+Load starter questions:       flask --app backend import-questions
 Make someone an admin:        flask --app backend promote-admin someone@college.ac.in
 
 Configuration comes from environment variables:
@@ -23,11 +24,13 @@ from werkzeug.exceptions import HTTPException, NotFound
 
 from core.skill_tree import SkillTree
 
+from .generator import DIFFICULTIES, clean_question
 from .ledger import backfill_starter_credits
-from .models import Skill, SkillPrerequisite, User, db
+from .models import Question, Skill, SkillPrerequisite, User, db
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS_FILE = ROOT / "synthetic" / "skills.json"
+QUESTIONS_FILE = ROOT / "synthetic" / "questions.json"
 FRONTEND_DIST = ROOT / "frontend" / "dist"
 
 
@@ -97,6 +100,16 @@ def create_app(test_config=None):
         seed_skills(json.loads(path.read_text()))
         click.echo(f"{Skill.query.count()} skills loaded")
 
+    @app.cli.command("import-questions")
+    @click.option("--file", "path", type=click.Path(exists=True, path_type=Path), default=QUESTIONS_FILE)
+    def import_questions_command(path):
+        """Add questions from a JSON file (default synthetic/questions.json) as pending, for review."""
+        try:
+            added = import_questions(json.loads(path.read_text(encoding="utf-8")))
+        except ValueError as e:
+            raise click.ClickException(str(e))
+        click.echo(f"{added} questions added as pending: approve them on the review page")
+
     @app.cli.command("promote-admin")
     @click.argument("email")
     def promote_admin(email):
@@ -109,6 +122,28 @@ def create_app(test_config=None):
         click.echo(f"{user.email} is now an admin")
 
     return app
+
+
+def import_questions(items):
+    """Add new questions as pending; returns how many. A question already banked (same skill and prompt)
+    is skipped, so re-running is safe. One bad entry raises ValueError and nothing is written."""
+    skills = {s.id for s in Skill.query.all()}
+    banked = {(q.skill_id, q.prompt) for q in Question.query.all()}
+    new = []
+    for number, item in enumerate(items, 1):
+        if not isinstance(item, dict) or item.get("skill") not in skills or item.get("difficulty") not in DIFFICULTIES:
+            raise ValueError(f"question {number}: needs a known skill and a difficulty of {', '.join(DIFFICULTIES)}")
+        try:
+            fields = clean_question(item)
+        except ValueError as e:
+            raise ValueError(f"question {number}: {e}")
+        key = (item["skill"], fields["prompt"])
+        if key not in banked:
+            banked.add(key)
+            new.append(Question(skill_id=item["skill"], difficulty=item["difficulty"], **fields))
+    db.session.add_all(new)
+    db.session.commit()
+    return len(new)
 
 
 def seed_skills(skills):

@@ -313,6 +313,7 @@ frontend/
 tools/build_index.py regenerates index.json
 synthetic/
   skills.json        seed skill graph (prerequisite DAG)
+  questions.json     starter questions (Python Basics, Pandas, Git), imported as pending
   generate.py        synthetic campus generator
   replay_credits.py  settles generated sessions with core/credits.py
   DATA_CARD.md       every column and assumption

@@ -182,3 +182,20 @@ def test_generator_keeps_only_usable_questions():
         generate_questions("Git", "easy", 1, client=fake_llm([bad]))
     with pytest.raises(GenerationError, match="refusal"):
         generate_questions("Git", "easy", 1, client=fake_llm([good], stop_reason="refusal"))
+
+
+def test_import_questions_command(app, tmp_path):
+    run = app.test_cli_runner().invoke
+    assert "30 questions added" in run(args=["import-questions"]).output
+    assert "0 questions added" in run(args=["import-questions"]).output          # re-running is safe
+    with app.app_context():
+        assert Question.query.filter_by(status="pending").count() == 30          # a person approves them
+        for skill in ("python_basics", "pandas", "git"):
+            assert Question.query.filter_by(skill_id=skill).count() == 10       # enough for one retake
+    good = dict(skill="git", difficulty="easy", prompt="New?", options=["a", "b"], answer_index=0)
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps([good, dict(good, prompt="Other?", answer_index=7)]))
+    result = run(args=["import-questions", "--file", str(bad)])
+    assert result.exit_code == 1 and "question 2" in result.output
+    with app.app_context():
+        assert Question.query.count() == 30                                     # nothing half-written

@@ -38,6 +38,7 @@ Useful commands:
 
 ```powershell
 flask --app backend seed-skills          # reload synthetic/skills.json after editing it
+flask --app backend import-questions     # load synthetic/questions.json as pending questions
 flask --app backend promote-admin you@college.ac.in
 ```
 
