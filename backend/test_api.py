@@ -29,8 +29,12 @@ def test_signup_login_logout(client):
     assert client.post("/api/auth/login", json=dict(email="ASHA@college.ac.in", password="longenough")).status_code == 200
 
 
-def test_signup_rules(client):
-    assert signup(client, email="someone@gmail.com").status_code == 400          # not a college domain
+def test_signup_rules(app, client):
+    assert signup(client, email="not-an-email").status_code == 400
+    app.config["ALLOWED_EMAIL_SUFFIXES"] = (".ac.in",)
+    assert signup(client, email="someone@gmail.com").status_code == 400          # limited when configured
+    app.config["ALLOWED_EMAIL_SUFFIXES"] = ()
+    assert signup(client, email="someone@gmail.com").status_code == 201          # any domain by default
     assert signup(client, password="short").status_code == 400
     r = client.post("/api/auth/signup", json=dict(email="a@x.ac.in", password="longenough", name="A"))
     assert r.status_code == 400 and "consent" in r.json["error"]                # consent missing

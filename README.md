@@ -193,7 +193,7 @@ Switching to MySQL or Postgres later only changes `DATABASE_URL`, as long as que
 
 ## Trust and safety
 
-College-email sign-up (allowed domains set by `ALLOWED_EMAIL_SUFFIXES`; a verification email is still to do), report and block, no-show penalties, quiz and progress data visible only to
+Email sign-up (any valid address for now; limit domains with `ALLOWED_EMAIL_SUFFIXES`; a verification email is still to do), report and block, no-show penalties, quiz and progress data visible only to
 the student and their session partners, consent at sign-up.
 
 ## Data strategy: synthetic campus

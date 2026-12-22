@@ -65,7 +65,7 @@ def _log_in(user):
 
 @bp.post("/signup")
 def signup():
-    """Create a student account. Only college email domains, and data-use consent is required."""
+    """Create a student account. Data-use consent is required."""
     data = json_body()
     email = str(data.get("email", "")).strip().lower()
     password = data.get("password")
@@ -74,8 +74,9 @@ def signup():
     match = EMAIL_RE.match(email)
     if not match:
         abort(400, "enter a valid email address")
-    if not ("." + match.group(1)).endswith(current_app.config["ALLOWED_EMAIL_SUFFIXES"]):
-        abort(400, "sign up with your college email address")
+    suffixes = current_app.config["ALLOWED_EMAIL_SUFFIXES"]  # empty: any domain
+    if suffixes and not ("." + match.group(1)).endswith(suffixes):
+        abort(400, "sign-up is limited to approved email domains")
     if not isinstance(password, str) or not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
         abort(400, f"password must be {MIN_PASSWORD}-{MAX_PASSWORD} characters")
     if not name:

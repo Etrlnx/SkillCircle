@@ -8,7 +8,7 @@ Make someone an admin:        flask --app backend promote-admin someone@college.
 Configuration comes from environment variables:
   SECRET_KEY              signs session cookies (a random one is used if unset; logins reset on restart)
   DATABASE_URL            default sqlite:///instance/skillcircle.db
-  ALLOWED_EMAIL_SUFFIXES  comma-separated email domain endings allowed to sign up (default .ac.in,.edu.in,.edu)
+  ALLOWED_EMAIL_SUFFIXES  comma-separated email domain endings allowed to sign up (default empty: any domain)
 """
 import json
 import os
@@ -47,7 +47,7 @@ def _sqlite_pragmas(dbapi_connection, _record):
 def create_app(test_config=None):
     app = Flask(__name__, instance_path=str(ROOT / "instance"))
     Path(app.instance_path).mkdir(exist_ok=True)
-    suffixes = os.environ.get("ALLOWED_EMAIL_SUFFIXES", ".ac.in,.edu.in,.edu")
+    suffixes = os.environ.get("ALLOWED_EMAIL_SUFFIXES", "")
     app.config.update(
         SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
         SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", f"sqlite:///{ROOT / 'instance' / 'skillcircle.db'}"),
