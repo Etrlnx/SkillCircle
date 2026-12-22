@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api.js'
 import { useAuth } from '../App.jsx'
 
@@ -8,7 +9,7 @@ const SLOTS = ['Morning', 'Afternoon', 'Evening']
 const TARGETS = { 3: 'Comfortable', 4: 'Confident', 5: 'Expert' }
 
 // One list of skill rows (to teach or to learn), each a skill plus a level.
-function SkillRows({ title, rows, setRows, skills, levelKey, levels, exclude }) {
+function SkillRows({ title, rows, setRows, skills, levelKey, levels, exclude, needQuiz }) {
   const used = new Set([...rows.map((r) => r.skill), ...exclude])
   const free = skills.filter((s) => !used.has(s.id))
   const update = (i, patch) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))
@@ -25,6 +26,7 @@ function SkillRows({ title, rows, setRows, skills, levelKey, levels, exclude }) 
           <select aria-label="Level" value={row[levelKey]} onChange={(e) => update(i, { [levelKey]: Number(e.target.value) })}>
             {Object.entries(levels).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
           </select>
+          {needQuiz.includes(row.skill) && <Link to={`/quiz/placement?skill=${row.skill}`}>Take quiz</Link>}
           <button type="button" className="link" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>
         </div>
       ))}
@@ -43,10 +45,12 @@ export default function Profile() {
   const [skills, setSkills] = useState([])
   const [form, setForm] = useState(null)
   const [status, setStatus] = useState({})
+  const [needQuiz, setNeedQuiz] = useState([])
 
   useEffect(() => {
     Promise.all([api('/profile'), api('/skills')]).then(([p, s]) => {
       setSkills(s)
+      setNeedQuiz(p.placement_needed)
       setForm({
         name: p.name,
         education_level: p.education_level,
@@ -81,7 +85,8 @@ export default function Profile() {
           availability: [...form.availability].map((k) => k.split('-').map(Number)),
         },
       })
-      await api('/profile/skills', { method: 'PUT', body: { offered: form.offered, goals: form.goals } })
+      const p = await api('/profile/skills', { method: 'PUT', body: { offered: form.offered, goals: form.goals } })
+      setNeedQuiz(p.placement_needed)
       setUser({ ...user, name: form.name })
       setStatus({ saved: true })
     } catch (err) {
@@ -144,10 +149,15 @@ export default function Profile() {
       </fieldset>
 
       <SkillRows title="Skills I can teach" rows={form.offered} setRows={(offered) => set({ offered })}
-                 skills={skills} levelKey="reported_level" levels={levels} exclude={form.goals.map((g) => g.skill)} />
-      <p className="muted">From the assessment phase on, you'll confirm a teaching skill with a short quiz.</p>
+                 skills={skills} levelKey="reported_level" levels={levels} exclude={form.goals.map((g) => g.skill)}
+                 needQuiz={form.offered.map((o) => o.skill)} />
+      <p className="muted">
+        You can only teach a skill at 85% mastery: take its quiz (prerequisites first) before adding it here.{' '}
+        <Link to="/skills">Open the skill tree</Link>
+      </p>
       <SkillRows title="Skills I want to learn" rows={form.goals} setRows={(goals) => set({ goals })}
-                 skills={skills} levelKey="target_level" levels={TARGETS} exclude={form.offered.map((o) => o.skill)} />
+                 skills={skills} levelKey="target_level" levels={TARGETS} exclude={form.offered.map((o) => o.skill)}
+                 needQuiz={needQuiz} />
 
       {status.error && <p className="error" role="alert">{status.error}</p>}
       {status.saved && <p className="ok" role="status">Saved.</p>}

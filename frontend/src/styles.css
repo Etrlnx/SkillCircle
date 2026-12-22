@@ -96,6 +96,14 @@ button.link { background: none; color: var(--accent); padding: 0.25rem; }
 .detail dd { margin: 0; }
 .detail ul, .detail ol { margin: 0; padding-left: 1.2rem; }
 
+/* quizzes and question review */
+textarea { font: inherit; background: var(--card); color: var(--ink); padding: 0.5rem; border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+.row.wrap { flex-wrap: wrap; margin-bottom: 1rem; }
+.row .grow { flex: 1; }
+.prompt { margin: 0 0 0.75rem; white-space: pre-wrap; }
+label.check.option { margin-bottom: 0.4rem; }
+.list { list-style: none; padding: 0; }
+
 /* theme toggle */
 button.theme-toggle {
   margin-left: auto; width: 36px; height: 36px; padding: 0; flex: none;

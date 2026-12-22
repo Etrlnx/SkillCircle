@@ -1,8 +1,11 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api.js'
 import AuthPage from './pages/AuthPage.jsx'
 import Profile from './pages/Profile.jsx'
+import Quiz from './pages/Quiz.jsx'
+import Review from './pages/Review.jsx'
+import Sessions from './pages/Sessions.jsx'
 import SkillTree from './pages/SkillTree.jsx'
 
 const AuthContext = createContext(null)
@@ -58,7 +61,9 @@ function Header() {
         <>
           <nav>
             <NavLink to="/skills">Skill tree</NavLink>
+            <NavLink to="/sessions">Sessions</NavLink>
             <NavLink to="/profile">Profile</NavLink>
+            {user.role === 'admin' && <NavLink to="/review">Review</NavLink>}
           </nav>
           <span className="who">{user.name}{user.role === 'admin' && ' (admin)'}</span>
           <button className="link" onClick={logout}>Log out</button>
@@ -71,6 +76,7 @@ function Header() {
 
 export default function App() {
   const [user, setUser] = useState(undefined) // undefined = still checking, null = logged out
+  const location = useLocation()
 
   useEffect(() => {
     api('/auth/me').then(setUser).catch(() => setUser(null))
@@ -87,6 +93,9 @@ export default function App() {
           <Route path="/signup" element={user ? <Navigate to="/profile" replace /> : <AuthPage key="signup" mode="signup" />} />
           <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
           <Route path="/skills" element={<RequireAuth><SkillTree /></RequireAuth>} />
+          <Route path="/sessions" element={<RequireAuth><Sessions /></RequireAuth>} />
+          <Route path="/quiz/:kind" element={<RequireAuth><Quiz key={location.key} /></RequireAuth>} />
+          <Route path="/review" element={user?.role === 'admin' ? <Review /> : <Navigate to="/skills" replace />} />
           <Route path="*" element={<Navigate to={user ? '/skills' : '/login'} replace />} />
         </Routes>
       </main>

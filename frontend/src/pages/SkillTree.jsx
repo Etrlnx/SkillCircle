@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api.js'
 
 const W = 160, H = 40, GAP_X = 70, GAP_Y = 12, PAD = 10
@@ -62,7 +63,7 @@ export default function SkillTree() {
         <h1>Skill tree</h1>
         <p className="muted">
           Prerequisites are on the left. Click a skill to see what you need first.
-          {noMastery && ' Mastery comes from quizzes, which arrive in the assessment phase, so everything shows 0% for now.'}
+          {noMastery && ' Mastery comes from quizzes: pick a skill and take its placement quiz.'}
         </p>
         <div className="legend">
           <span className="swatch mastered" /> Mastered ({pct(data.mastered_threshold)}+)
@@ -107,6 +108,10 @@ export default function SkillTree() {
               <dt>Your mastery</dt><dd>{pct(node.mastery)}{node.mastered && ' (mastered)'}</dd>
               <dt>Readiness</dt><dd>{pct(node.readiness)} <span className="muted">(your weakest prerequisite)</span></dd>
             </dl>
+            <p className="row">
+              <Link to={`/quiz/placement?skill=${node.id}`}>Placement quiz</Link>
+              <Link to={`/quiz/practice?skill=${node.id}`}>Practice</Link>
+            </p>
             <h3>Prerequisites not mastered yet</h3>
             {node.missing.length ? (
               <ul>{node.missing.map((id) => <li key={id}>{byId[id].name} ({pct(byId[id].mastery)})</li>)}</ul>
