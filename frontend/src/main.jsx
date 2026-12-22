@@ -4,6 +4,8 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App.jsx'
 import './styles.css'
 
+if (localStorage.theme) document.documentElement.dataset.theme = localStorage.theme
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
