@@ -37,7 +37,9 @@ h3 { font-size: 0.95rem; margin: 1.2rem 0 0.4rem; }
 
 .page { padding: 1.5rem; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1.5rem; max-width: 760px; margin: 0 auto; }
-.card.narrow { width: 100%; max-width: 400px; }
+.card.narrow { width: 100%; max-width: 400px; padding-block: 2.5rem; }
+.card.narrow .check { margin-bottom: 1.5rem; }
+.card.narrow > button { display: block; width: fit-content; margin: 0.5rem auto 0; }
 
 /* login / sign-up sits in the middle of the space under the header */
 #root { min-height: 100dvh; display: flex; flex-direction: column; }
