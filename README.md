@@ -66,6 +66,11 @@ not ready is shown which prerequisites to learn first.
 
 Self-reported levels are kept for display only; listing a skill to teach requires the quiz.
 
+**Quiz rules.** A placement quiz has 5 questions and starts from a 0.3 prior. Retaking it uses only
+questions the student has not been asked before. The pre-quiz closes when the session starts and the
+post-quiz opens when it ends. Scored quizzes show the score, not the answers; practice quizzes show
+answers and explanations and don't change mastery.
+
 ### 3. Credits and learning hours
 
 **Learning hours** are on-platform session hours **confirmed by both people**, grouped by
@@ -91,6 +96,10 @@ Why these rules: every teaching hour is rewarded (not only learn-then-teach, or 
 knew a skill earn nothing); ratings can raise credits only within a cap (friends trading 5-star
 reviews can't farm); same-pair limits and quiz requirements block fake sessions.
 
+**Who says what happened.** Both people report each session's outcome, and credits move only when the
+two reports match. A disputed or unanswered session is resolved by an admin. Until a session is charged
+or cancelled, its hours stay reserved out of the learner's balance.
+
 **Expected hours per topic** scale with difficulty: `expected_hours = 4 + 16 × difficulty`
 (Git ≈ 7 h, Deep Learning ≈ 17 h).
 
@@ -99,7 +108,7 @@ reviews can't farm); same-pair limits and quiz requirements block fake sessions.
 | Situation | Signal | What happens |
 |---|---|---|
 | Mastered | Mastery ≥ 0.85 | Graduated: can't book learner sessions in the topic; prompted to teach it for credits |
-| Stuck | Hours ≥ expected hours and mastery rose < 0.1 over the last 3 sessions | Not banned. The app shows weak prerequisites, regenerates the study plan and suggests another teacher. New sessions unlock after the learner passes the weakest prerequisite's quiz. |
+| Stuck | Hours ≥ expected hours and mastery rose < 0.1 over the last 3 sessions | Not banned. The app shows weak prerequisites, regenerates the study plan and suggests another teacher. New sessions unlock after the learner passes the weakest prerequisite's quiz (mastery ≥ 0.85); with no weak prerequisite, booking stays open. |
 
 ### 4. Matching (rule-based)
 
@@ -287,13 +296,18 @@ requirements.txt     Python dependencies
 core/
   credits.py         credit rules (pure logic, shared by the app and the replay)
   skill_tree.py      prerequisite DAG, readiness, missing prerequisites, learning path
+  bkt.py             Bayesian Knowledge Tracing and the prerequisite cap
   test_*.py          hand-worked tests
 backend/
   __init__.py        Flask app, config, CLI (seed-skills, promote-admin), serves the built frontend
   models.py          database schema
   auth.py            sign-up, login, roles
+  ledger.py          stored credit ledger, settles sessions with core/credits.py
+  sessions.py        booking, confirmation, credits and progress endpoints
   api.py             profile, skills, skill tree
-  test_api.py        API tests
+  quizzes.py         question review and placement / pre / post / practice quizzes
+  generator.py       LLM quiz generator (Claude)
+  test_*.py          API tests
 frontend/
   src/               React app: login / sign-up, profile, skill tree
 tools/build_index.py regenerates index.json
