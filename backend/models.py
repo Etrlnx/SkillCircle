@@ -191,6 +191,14 @@ class LearningSession(db.Model):
                       db.CheckConstraint("learner_id <> teacher_id"))
 
 
+class SessionMastery(db.Model):
+    """Learner's mastery when a session was booked and when it was settled (for the stuck rule)."""
+    __tablename__ = "session_mastery"
+    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id", ondelete="CASCADE"), primary_key=True)
+    before = db.Column(db.Float, nullable=False)
+    after = db.Column(db.Float)
+
+
 class Review(db.Model):
     __tablename__ = "reviews"
     session_id = db.Column(db.Integer, db.ForeignKey("sessions.id", ondelete="CASCADE"), primary_key=True)

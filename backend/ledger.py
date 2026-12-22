@@ -1,0 +1,78 @@
+"""Stored credit ledger (M5): feeds the database into the rules in core/credits.py."""
+from sqlalchemy import func
+
+from core.credits import STARTER_CREDITS, Ledger, Session
+
+from .models import CreditEntry, LearningSession, QuizAttempt, Review, User, db
+
+
+def give_starter_credits(user_id):
+    db.session.add(CreditEntry(user_id=user_id, amount=STARTER_CREDITS, reason="starter"))
+
+
+def backfill_starter_credits():
+    """Accounts created before the ledger existed get their starter credits once."""
+    have = db.select(CreditEntry.user_id).where(CreditEntry.reason == "starter")
+    for user in User.query.filter(User.id.not_in(have)):
+        give_starter_credits(user.id)
+    db.session.commit()
+
+
+def balance(user_id):
+    total = db.session.query(func.sum(CreditEntry.amount)).filter(CreditEntry.user_id == user_id).scalar()
+    return total or 0.0
+
+
+def day_of(moment):
+    """Day number for the core rules; day // 7 is then a Monday-to-Sunday week."""
+    return moment.toordinal() - 1
+
+
+def is_settled(session_id):
+    return CreditEntry.query.filter_by(session_id=session_id).first() is not None
+
+
+def has_quizzes(s):
+    """The learner took both the pre- and the post-quiz for this session."""
+    kinds = {a.kind for a in QuizAttempt.query.filter_by(session_id=s.id, user_id=s.learner_id)}
+    return {"pre", "post"} <= kinds
+
+
+def paid_sessions(**filters):
+    """Sessions whose learner has been charged, i.e. completed and settled."""
+    return (LearningSession.query.filter_by(**filters)  # before the join, so it filters sessions
+            .join(CreditEntry, CreditEntry.session_id == LearningSession.id)
+            .filter(CreditEntry.reason == "learn"))
+
+
+def settle(s):
+    """Post the credit entries for a session both people agreed on. Safe to call again.
+
+    Returns the core outcome, or "already_settled". Call it again once a missing quiz arrives.
+    The caller commits.
+    """
+    if is_settled(s.id):
+        return "already_settled"
+    day = day_of(s.starts_at)
+    week_start = day - day % 7
+    earned = (db.session.query(CreditEntry.amount, LearningSession.starts_at)
+              .join(LearningSession, CreditEntry.session_id == LearningSession.id)
+              .filter(CreditEntry.user_id == s.teacher_id, CreditEntry.reason == "teach"))
+    pair = paid_sessions(teacher_id=s.teacher_id, learner_id=s.learner_id)
+    ledger = Ledger()
+    ledger.restore(
+        {s.learner_id: balance(s.learner_id), s.teacher_id: balance(s.teacher_id)},
+        {(s.teacher_id, day // 7): sum(a for a, at in earned if week_start <= day_of(at) < week_start + 7)},
+        {(s.teacher_id, s.learner_id): [day_of(p.starts_at) for p in pair if day_of(p.starts_at) <= day]},
+    )
+    review = db.session.get(Review, s.id)
+    taught_before = paid_sessions(learner_id=s.teacher_id, skill_id=s.skill_id).first() is not None
+    outcome = ledger.apply(Session(
+        day=day, learner=s.learner_id, teacher=s.teacher_id, hours=s.hours, status=s.status,
+        confirmed=s.learner_confirmed and s.teacher_confirmed, has_quizzes=has_quizzes(s),
+        rating=review.rating if review else None, learned_here=taught_before))
+    for e in ledger.entries:
+        db.session.add(CreditEntry(user_id=e["student"], amount=e["amount"], reason=e["reason"],
+                                   session_id=s.id))
+    db.session.flush()
+    return outcome

@@ -1,5 +1,5 @@
 """Credit rules checked with hand-worked numbers (README "Credits and learning hours")."""
-from core.credits import Ledger, Session, gini, multiplier
+from core.credits import Ledger, Session, expected_hours, gini, is_stuck, multiplier
 
 
 def completed(day=0, learner=1, teacher=2, hours=1.0, rating=3, learned_here=False):
@@ -90,3 +90,24 @@ def test_gini():
     assert gini([5, 5, 5, 5]) == 0.0
     assert abs(gini([0, 0, 0, 12]) - 0.75) < 1e-9  # one of four holds everything: (n-1)/n
     assert gini([-3, 0]) == 0.0                      # negatives count as 0
+
+
+def test_expected_hours_by_hand():
+    assert expected_hours(0.25) == 8.0   # 4 + 16 x 0.25
+    assert expected_hours(1.0) == 20.0
+
+
+def test_stuck_needs_hours_three_sessions_and_little_rise():
+    flat = [(0.30, 0.32), (0.32, 0.35), (0.35, 0.39)]          # rose 0.09
+    assert is_stuck(8, 0.25, flat)
+    assert not is_stuck(7.5, 0.25, flat)                       # expected hours (8) not used up
+    assert not is_stuck(8, 0.25, flat[:2])                     # only two sessions
+    assert not is_stuck(8, 0.25, flat[:2] + [(0.35, 0.40)])    # rose exactly 0.1
+    assert is_stuck(8, 0.25, [(0.0, 0.3)] + flat)              # only the last three count
+
+
+def test_restored_ledger_continues_the_rules():
+    ledger = Ledger()
+    ledger.restore({1: 10, 2: 0}, {(2, 0): 9.0}, {(2, 1): [0, 1, 2]})
+    assert ledger.apply(completed(day=3, hours=2.0)) == "settled"
+    assert ledger.balance[2] == 1.0      # 2 h x 1.0 halved = 1, which just fits under the weekly cap

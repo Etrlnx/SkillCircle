@@ -9,6 +9,7 @@ from functools import wraps
 from flask import Blueprint, abort, current_app, g, jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from .ledger import give_starter_credits
 from .models import StudentProfile, User, db, now
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
@@ -88,6 +89,7 @@ def signup():
     db.session.add(user)
     db.session.flush()
     db.session.add(StudentProfile(user_id=user.id, name=name))
+    give_starter_credits(user.id)
     db.session.commit()
     _log_in(user)
     return jsonify(user_json(user)), 201

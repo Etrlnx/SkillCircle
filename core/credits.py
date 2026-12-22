@@ -16,6 +16,9 @@ SAME_PAIR_FREE_SESSIONS = 3  # the 4th session in the window earns half
 SAME_PAIR_WINDOW_DAYS = 30
 NO_SHOW_PENALTY = 1.0
 NEUTRAL_RATING = 3           # used when a learner leaves no rating
+EXPECTED_HOURS_BASE, EXPECTED_HOURS_PER_DIFFICULTY = 4.0, 16.0
+STUCK_WINDOW = 3             # sessions
+STUCK_MIN_RISE = 0.1         # mastery gained over the window
 
 STATUSES = {"completed", "no_show_learner", "no_show_teacher", "no_show_both", "unscheduled"}
 
@@ -29,6 +32,22 @@ def multiplier(rating, learned_here):
     rating = NEUTRAL_RATING if rating is None else rating
     raw = 0.75 + 0.5 * (rating - 1) / 4 + (LOOP_BONUS if learned_here else 0.0)
     return min(MULTIPLIER_MAX, max(MULTIPLIER_MIN, raw))
+
+
+def expected_hours(difficulty):
+    """Hours a topic is expected to take: 4 + 16 x difficulty (README "Credits and learning hours")."""
+    return EXPECTED_HOURS_BASE + EXPECTED_HOURS_PER_DIFFICULTY * difficulty
+
+
+def is_stuck(hours, difficulty, history):
+    """Stuck: expected hours are used up and mastery rose < 0.1 over the last 3 sessions.
+
+    history: (mastery before, mastery after) for each session in the topic, oldest first.
+    """
+    if hours < expected_hours(difficulty) or len(history) < STUCK_WINDOW:
+        return False
+    rise = history[-1][1] - history[-STUCK_WINDOW][0]
+    return round(rise, 9) < STUCK_MIN_RISE  # rounded so 0.4 - 0.3 counts as exactly 0.1
 
 
 @dataclass
@@ -56,6 +75,16 @@ class Ledger:
     def _post(self, day, student, amount, reason):
         self.entries.append(dict(day=day, student=student, amount=amount, reason=reason))
         self.balance[student] += amount
+
+    def restore(self, balances, earned_in_week, pair_days):
+        """Load what a stored ledger already holds, so the next session settles against it.
+
+        balances: {student: credits}; earned_in_week: {(teacher, day // 7): credits};
+        pair_days: {(teacher, learner): [days of settled sessions]}.
+        """
+        self.balance.update(balances)
+        self._earned_in_week.update(earned_in_week)
+        self._pair_days.update(pair_days)
 
     def open_account(self, student, day=0):
         """Give a new student starter credits so they can book their first sessions."""

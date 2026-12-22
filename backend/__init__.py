@@ -23,6 +23,7 @@ from werkzeug.exceptions import HTTPException, NotFound
 
 from core.skill_tree import SkillTree
 
+from .ledger import backfill_starter_credits
 from .models import Skill, SkillPrerequisite, User, db
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -62,11 +63,14 @@ def create_app(test_config=None):
         db.create_all()
         if Skill.query.count() == 0:
             seed_skills(json.loads(SKILLS_FILE.read_text()))
+        backfill_starter_credits()
 
     from .api import bp as api_bp
     from .auth import bp as auth_bp
+    from .sessions import bp as sessions_bp
     app.register_blueprint(auth_bp)
     app.register_blueprint(api_bp)
+    app.register_blueprint(sessions_bp)
 
     @app.errorhandler(HTTPException)
     def json_error(e):
