@@ -16,6 +16,7 @@ bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
 EMAIL_RE = re.compile(r"^[^@\s]+@([^@\s]+\.[^@\s]+)$")
 MIN_PASSWORD, MAX_PASSWORD = 8, 128
+MAX_EMAIL = 254  # the column size: MySQL rejects anything longer
 
 
 def json_body():
@@ -73,7 +74,7 @@ def signup():
     name = str(data.get("name", "")).strip()[:100]
 
     match = EMAIL_RE.match(email)
-    if not match:
+    if not match or len(email) > MAX_EMAIL:
         abort(400, "enter a valid email address")
     suffixes = current_app.config["ALLOWED_EMAIL_SUFFIXES"]  # empty: any domain
     if suffixes and not ("." + match.group(1)).endswith(suffixes):

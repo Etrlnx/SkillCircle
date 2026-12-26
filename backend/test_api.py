@@ -126,6 +126,7 @@ def test_admin_adds_skills_and_unknown_prereqs_are_rejected(app, client):
         db.session.commit()
     assert client.post("/api/admin/skills", json=new).status_code == 201
     assert client.post("/api/admin/skills", json=new).status_code == 409
+    assert client.post("/api/admin/skills", json=dict(new, id="y" * 51, name="Y")).status_code == 400
     bad = dict(new, id="x", name="X", prereqs=["nonexistent"])
     assert "unknown" in client.post("/api/admin/skills", json=bad).json["error"]
 
