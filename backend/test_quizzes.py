@@ -6,7 +6,7 @@ import pytest
 
 from backend import quizzes
 from backend.generator import GenerationError, generate_questions
-from backend.models import Question, SessionMastery, SkillOffered, User, db
+from backend.models import Question, SessionMastery, Skill, SkillOffered, User, db
 from backend.test_api import app, client, signup  # noqa: F401  (app, client are fixtures)
 from backend.test_sessions import book, confirm, money, people, start
 
@@ -186,16 +186,23 @@ def test_generator_keeps_only_usable_questions():
 
 def test_import_questions_command(app, tmp_path):
     run = app.test_cli_runner().invoke
-    assert "30 questions added" in run(args=["import-questions"]).output
+    assert "190 questions added" in run(args=["import-questions"]).output
     assert "0 questions added" in run(args=["import-questions"]).output          # re-running is safe
     with app.app_context():
-        assert Question.query.filter_by(status="pending").count() == 30          # a person approves them
+        assert Question.query.filter_by(status="pending").count() == 190          # a person approves them
         for skill in ("python_basics", "pandas", "git"):
             assert Question.query.filter_by(skill_id=skill).count() == 10       # enough for one retake
+        for skill in db.session.scalars(db.select(Skill.id)):
+            assert Question.query.filter_by(skill_id=skill).count() >= 5       # every skill can be placed
     good = dict(skill="git", difficulty="easy", prompt="New?", options=["a", "b"], answer_index=0)
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps([good, dict(good, prompt="Other?", answer_index=7)]))
     result = run(args=["import-questions", "--file", str(bad)])
     assert result.exit_code == 1 and "question 2" in result.output
     with app.app_context():
-        assert Question.query.count() == 30                                     # nothing half-written
+        assert Question.query.count() == 190                                    # nothing half-written
+        db.session.get(Question, 1).status = "rejected"
+        db.session.commit()
+    assert "189 pending questions approved" in run(args=["import-questions", "--approve"]).output
+    with app.app_context():
+        assert db.session.get(Question, 1).status == "rejected"                  # a reviewer's no stands

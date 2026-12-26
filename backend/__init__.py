@@ -106,13 +106,17 @@ def create_app(test_config=None):
 
     @app.cli.command("import-questions")
     @click.option("--file", "path", type=click.Path(exists=True, path_type=Path), default=QUESTIONS_FILE)
-    def import_questions_command(path):
+    @click.option("--approve", is_flag=True, help="Also approve every pending question in the file (testing only).")
+    def import_questions_command(path, approve):
         """Add questions from a JSON file (default synthetic/questions.json) as pending, for review."""
         try:
-            added = import_questions(json.loads(path.read_text(encoding="utf-8")))
+            items = json.loads(path.read_text(encoding="utf-8"))
+            added = import_questions(items)
         except ValueError as e:
             raise click.ClickException(str(e))
         click.echo(f"{added} questions added as pending: approve them on the review page")
+        if approve:
+            click.echo(f"{approve_questions(items)} pending questions approved without review")
 
     @app.cli.command("promote-admin")
     @click.argument("email")
@@ -148,6 +152,16 @@ def import_questions(items):
     db.session.add_all(new)
     db.session.commit()
     return len(new)
+
+
+def approve_questions(items):
+    """Approve the listed questions that are still pending; a reviewer's rejection stands."""
+    wanted = {(item["skill"], item["prompt"].strip()) for item in items}
+    found = [q for q in Question.query.filter_by(status="pending") if (q.skill_id, q.prompt) in wanted]
+    for q in found:
+        q.status = "approved"
+    db.session.commit()
+    return len(found)
 
 
 def seed_skills(skills):
