@@ -1,31 +1,31 @@
-"""Credits, learning hours, session confirmation (M5) and teacher scores (M6).
+"""Booking, confirmation and reviews (M10); credits and learning hours (M5); teacher scores (M6).
 
-Booking here is the minimum the M5 rules need. Availability, mode and location belong to M10,
-and choosing a teacher through matching belongs to M7.
+A session is booked from an accepted match request or an active cycle (M7, M8), at a time both people
+marked as free. Availability has no time zone: it is read in the zone the booking was sent in.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, abort, g, jsonify
 
 from core.credits import SPEND_PER_HOUR, expected_hours, is_stuck, swap_is_free
+from core.matching import SLOT_HOURS, slot_of
 from core.skill_tree import MASTERED
 from core.teaching import MIN_SESSIONS, learning_gain, teaching_score
 
 from .api import int_in, load_skills, mastery_of
 from .auth import admin_required, json_body, login_required
 from .ledger import balance, has_quizzes, is_settled, paid_sessions, settle
-from .models import (CreditEntry, ExchangeCycle, ExchangeCycleMember, LearningSession, QuizAttempt, Review,
-                     SessionMastery, Skill, SkillOffered, db)
+from .models import (Availability, CreditEntry, ExchangeCycle, ExchangeCycleMember, LearningSession, MatchRequest,
+                     QuizAttempt, Review, SessionMastery, Skill, SkillOffered, db, utc_now)
+from .notifications import notify_session
+from .safety import blocked, name_of
 
 bp = Blueprint("sessions", __name__, url_prefix="/api")
 
 MAX_SESSION_HOURS = 4
+MAX_LOCATION, MAX_COMMENT = 200, 1000
+MODES = ("online", "in_person")
 OUTCOMES = ("completed", "no_show_learner", "no_show_teacher", "no_show_both")
-
-
-def utc_now():
-    """Naive UTC, which is what the database hands back."""
-    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def confirmed_sessions(**filters):
@@ -112,11 +112,51 @@ def committed_credits(user_id):
     return sum(s.hours * SPEND_PER_HOUR for s in open_sessions if not is_settled(s.id))
 
 
+def slots_of(user_id):
+    """The (day, slot) pairs the user marked as free."""
+    return {(a.day, a.slot) for a in Availability.query.filter_by(user_id=user_id)}
+
+
+def teaches(teacher_id, skill_id):
+    """Whether the person lists the skill and has mastered it."""
+    return (db.session.get(SkillOffered, (teacher_id, skill_id)) is not None
+            and mastery_of(teacher_id).get(skill_id, 0.0) >= MASTERED)
+
+
+def agreed(teacher_id, learner_id, skill_id):
+    """The teacher said yes (an accepted request or an active cycle) and neither has blocked the other."""
+    if blocked(teacher_id, learner_id):
+        return False
+    request = MatchRequest.query.filter_by(learner_id=learner_id, teacher_id=teacher_id, skill_id=skill_id,
+                                           status="accepted").first()
+    return bool(request or active_swap(teacher_id, learner_id, skill_id))
+
+
+def clashes(user_id, starts_at, hours):
+    """Whether the user already has a session, as learner or teacher, overlapping these hours."""
+    booked = LearningSession.query.filter(
+        (LearningSession.learner_id == user_id) | (LearningSession.teacher_id == user_id),
+        LearningSession.status == "scheduled",
+        LearningSession.starts_at < starts_at + timedelta(hours=hours))
+    return any(s.starts_at + timedelta(hours=s.hours) > starts_at for s in booked)
+
+
+def review_json(s):
+    """The learner's review, for the learner; the teacher sees it once the credits are settled, so it
+    can't decide whether they confirm."""
+    review = db.session.get(Review, s.id)
+    if review is None or (g.user.id == s.teacher_id and not is_settled(s.id)):
+        return None
+    hidden = g.user.id != s.learner_id and blocked(s.learner_id, s.teacher_id)
+    return dict(rating=review.rating, comment="" if hidden else review.comment)
+
+
 def session_json(s):
     return dict(id=s.id, learner_id=s.learner_id, teacher_id=s.teacher_id, skill=s.skill_id,
-                starts_at=s.starts_at.isoformat() + "Z", hours=s.hours, status=s.status,
-                learner_confirmed=s.learner_confirmed, teacher_confirmed=s.teacher_confirmed,
-                swap=s.cycle_id is not None, settled=is_settled(s.id))
+                learner=name_of(s.learner_id), teacher=name_of(s.teacher_id),
+                starts_at=s.starts_at.isoformat() + "Z", hours=s.hours, mode=s.mode, location=s.location,
+                status=s.status, learner_confirmed=s.learner_confirmed, teacher_confirmed=s.teacher_confirmed,
+                swap=s.cycle_id is not None, settled=is_settled(s.id), review=review_json(s))
 
 
 def locked_session(session_id):
@@ -185,33 +225,66 @@ def list_sessions():
     return jsonify([session_json(s) for s in mine.order_by(LearningSession.starts_at)])
 
 
+@bp.get("/booking-options")
+@login_required
+def booking_options():
+    """Who the user can book, for which skill, and the free slots they share."""
+    uid = g.user.id
+    pairs = {(r.teacher_id, r.skill_id) for r in MatchRequest.query.filter_by(learner_id=uid, status="accepted")}
+    cycles = (ExchangeCycleMember.query.join(ExchangeCycle, ExchangeCycle.id == ExchangeCycleMember.cycle_id)
+              .filter(ExchangeCycle.status == "active", ExchangeCycleMember.teaches_user_id == uid))
+    pairs |= {(m.user_id, m.skill_id) for m in cycles}
+    free = slots_of(uid)
+    options = [dict(teacher_id=t, name=name_of(t), skill=k, slots=sorted(free & slots_of(t)),
+                    blocked=booking_block(uid, k))
+               for t, k in sorted(pairs) if not blocked(t, uid) and teaches(t, k)]
+    return jsonify(options=options, slot_hours=SLOT_HOURS, max_hours=MAX_SESSION_HOURS)
+
+
 @bp.post("/sessions")
 @login_required
 def book_session():
-    """The learner books a teacher who lists the skill. starts_at is ISO 8601 (UTC if no offset)."""
+    """The learner books a teacher who agreed to teach the skill.
+
+    starts_at is ISO 8601 and its wall-clock time must fall in a slot both people are free; send the
+    local offset (UTC if none). mode is "online" (default) or "in_person", which needs a location.
+    """
     data = json_body()
     uid = g.user.id
     teacher_id, skill_id, hours = data.get("teacher_id"), data.get("skill"), data.get("hours")
+    mode, location = data.get("mode", "online"), data.get("location", "")
     if not isinstance(teacher_id, int) or not isinstance(skill_id, str) or teacher_id == uid:
         abort(400, "choose another person as teacher, and a skill")
-    if (not db.session.get(SkillOffered, (teacher_id, skill_id))
-            or mastery_of(teacher_id).get(skill_id, 0.0) < MASTERED):
+    if not teaches(teacher_id, skill_id):
         abort(400, "that person doesn't teach this skill")
     # half-hour steps keep credit sums exact
     if (not isinstance(hours, (int, float)) or isinstance(hours, bool)
             or not 0 < hours <= MAX_SESSION_HOURS or hours * 2 % 1):
         abort(400, f"hours must be in half-hour steps, up to {MAX_SESSION_HOURS}")
+    if mode not in MODES:
+        abort(400, f"mode must be one of {', '.join(MODES)}")
+    if not isinstance(location, str) or len(location.strip()) > MAX_LOCATION:
+        abort(400, f"location must be at most {MAX_LOCATION} characters")
+    location = location.strip()
+    if mode == "in_person" and not location:
+        abort(400, "say where you will meet")
     try:
-        starts_at = datetime.fromisoformat(str(data.get("starts_at")).replace("Z", "+00:00"))
+        local = datetime.fromisoformat(str(data.get("starts_at")).replace("Z", "+00:00"))
     except ValueError:
         abort(400, "starts_at must be an ISO 8601 date and time")
-    if starts_at.tzinfo:
-        starts_at = starts_at.astimezone(timezone.utc).replace(tzinfo=None)
+    starts_at = local.astimezone(timezone.utc).replace(tzinfo=None) if local.tzinfo else local
     if starts_at <= utc_now():
         abort(400, "starts_at must be in the future")
+    if not agreed(teacher_id, uid, skill_id):
+        abort(409, "send a request and wait for it to be accepted before booking")
     reason = booking_block(uid, skill_id)
     if reason:
         abort(409, reason)
+    # ponytail: one time zone per campus; store a zone on each profile once people are in different ones
+    if slot_of(local) not in slots_of(uid) & slots_of(teacher_id):
+        abort(409, "pick a time when you are both free")
+    if clashes(uid, starts_at, hours) or clashes(teacher_id, starts_at, hours):
+        abort(409, "one of you already has a session then")
     swap = active_swap(teacher_id, uid, skill_id)  # fixed at booking, so cancelling later changes nothing
     # ponytail: like the credit check, two simultaneous bookings could both pass; lock the learner if it matters
     if swap and not swap_is_free(*swap_hours(uid, teacher_id), hours):
@@ -219,13 +292,27 @@ def book_session():
     if swap is None and balance(uid) - committed_credits(uid) < hours * SPEND_PER_HOUR:
         abort(409, "not enough credits")
 
-    s = LearningSession(learner_id=uid, teacher_id=teacher_id, skill_id=skill_id,
-                        starts_at=starts_at, hours=float(hours), cycle_id=swap)
+    s = LearningSession(learner_id=uid, teacher_id=teacher_id, skill_id=skill_id, starts_at=starts_at,
+                        hours=float(hours), mode=mode, location=location, cycle_id=swap)
     db.session.add(s)
     db.session.flush()
     db.session.add(SessionMastery(session_id=s.id, before=mastery_of(uid).get(skill_id, 0.0)))
+    notify_session(teacher_id, "booked", s)
     db.session.commit()
     return jsonify(session_json(s)), 201
+
+
+@bp.post("/sessions/<int:session_id>/cancel")
+@login_required
+def cancel_session(session_id):
+    """Either person may call off a session that hasn't started; reserved credits are freed."""
+    s = own_session(session_id)
+    if s.status != "scheduled" or s.starts_at <= utc_now():
+        abort(409, "only a session that hasn't started can be cancelled")
+    s.status = "cancelled"
+    notify_session(s.teacher_id if g.user.id == s.learner_id else s.learner_id, "session_cancelled", s)
+    db.session.commit()
+    return jsonify(session_json(s))
 
 
 @bp.post("/sessions/<int:session_id>/confirm")
@@ -233,11 +320,13 @@ def book_session():
 def confirm_session(session_id):
     """Each person says what happened; credits move only when both say the same.
 
-    The learner may add a 1-5 rating. Disagreements stay open for an admin.
+    With "completed" the learner reviews: a 1-5 rating, which sets the teacher's credit multiplier, and an
+    optional comment. It must arrive before the session settles, so it travels with the confirmation
+    (a neutral 3 without one). Disagreements stay open for an admin.
     """
     data = json_body()
     s = own_session(session_id)
-    outcome = data.get("outcome")
+    outcome, rating, comment = data.get("outcome"), data.get("rating"), data.get("comment", "")
     if outcome not in OUTCOMES:
         abort(400, f"outcome must be one of {', '.join(OUTCOMES)}")
     if s.status == "cancelled" or is_settled(s.id):
@@ -248,11 +337,16 @@ def confirm_session(session_id):
     other_confirmed = s.teacher_confirmed if is_learner else s.learner_confirmed
     if other_confirmed and s.status != outcome:
         abort(409, "the other person reported something different: ask an admin to resolve it")
+    first = not (s.learner_confirmed if is_learner else s.teacher_confirmed)
 
-    if data.get("rating") is not None:
+    if rating is not None or comment != "":
         if not is_learner:
             abort(400, "only the learner can rate a session")
-        db.session.merge(Review(session_id=s.id, rating=int_in(data["rating"], 1, 5, "rating")))
+        if outcome != "completed" or rating is None:
+            abort(400, "a review is a rating for a completed session")
+        if not isinstance(comment, str) or len(comment.strip()) > MAX_COMMENT:
+            abort(400, f"a comment can be at most {MAX_COMMENT} characters")
+        db.session.merge(Review(session_id=s.id, rating=int_in(rating, 1, 5, "rating"), comment=comment.strip()))
     s.status = outcome
     if is_learner:
         s.learner_confirmed = True
@@ -260,9 +354,25 @@ def confirm_session(session_id):
         s.teacher_confirmed = True
     db.session.flush()
     db.session.refresh(s)
-    result = finish(s) if s.learner_confirmed and s.teacher_confirmed else "waiting"
+    both = s.learner_confirmed and s.teacher_confirmed
+    result = finish(s) if both else "waiting"
+    if first and not both:
+        notify_session(s.teacher_id if is_learner else s.learner_id, "confirm", s)
     db.session.commit()
     return jsonify(dict(session_json(s), result=result))
+
+
+@bp.get("/admin/sessions")
+@admin_required
+def unsettled_sessions():
+    """Past sessions whose credits haven't settled: disputed, unanswered, or agreed but missing a quiz.
+
+    Their credits stay reserved until they settle or an admin cancels them.
+    """
+    rows = (LearningSession.query
+            .filter(LearningSession.status != "cancelled", LearningSession.starts_at <= utc_now())
+            .order_by(LearningSession.starts_at))
+    return jsonify([session_json(s) for s in rows if not is_settled(s.id)])
 
 
 @bp.post("/admin/sessions/<int:session_id>/resolve")

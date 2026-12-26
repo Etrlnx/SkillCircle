@@ -3,7 +3,7 @@ from datetime import datetime
 
 from backend.models import CreditEntry, LearningSession, Mastery, Question, QuizAttempt, db
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
-from backend.test_sessions import book, confirm, money, start, take_quizzes
+from backend.test_sessions import MORNINGS, agree, book, confirm, money, start, take_quizzes
 
 
 def person(app, name, languages=("english",), slots=(), teaches=(), wants=()):
@@ -108,8 +108,8 @@ def accept(learner, teacher, teacher_id, skill):
 
 
 def test_requests_both_ways_make_a_swap_that_moves_no_credits(app):
-    asha, a = person(app, "asha", teaches=["sql"], wants=["pandas"])
-    ben, b = person(app, "ben", teaches=["pandas"], wants=["sql"])
+    asha, a = person(app, "asha", slots=MORNINGS, teaches=["sql"], wants=["pandas"])
+    ben, b = person(app, "ben", slots=MORNINGS, teaches=["pandas"], wants=["sql"])
     first = accept(asha, ben, b, "pandas")
     assert first["swap"] is None and first["mutual"] == ["sql"]
     r = ben.post("/api/match-requests", json=dict(teacher_id=a, skill="sql"))
@@ -126,13 +126,14 @@ def test_requests_both_ways_make_a_swap_that_moves_no_credits(app):
     assert asha.get("/api/credits").json["committed"] == 0
 
     assert asha.post(f"/api/match-requests/{first['id']}/cancel").status_code == 200
+    agree(app, a, b)
     r = book(asha, b, hours=4.0)                                    # no swap any more: needs credits
     assert r.status_code == 409 and "credits" in r.json["error"]
 
 
 def test_swap_sessions_are_paid_once_one_side_is_four_hours_ahead(app):
-    asha, a = person(app, "asha", teaches=["sql"], wants=["pandas"])
-    ben, b = person(app, "ben", teaches=["pandas"], wants=["sql"])
+    asha, a = person(app, "asha", slots=MORNINGS, teaches=["sql"], wants=["pandas"])
+    ben, b = person(app, "ben", slots=MORNINGS, teaches=["pandas"], wants=["sql"])
     accept(asha, ben, b, "pandas")
     assert accept(ben, asha, a, "sql")["swap"] == "active"
 

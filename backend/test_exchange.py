@@ -5,9 +5,9 @@ from backend.exchange import form_cycles
 from backend.models import ExchangeCycle, db
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 from backend.test_matching import person
-from backend.test_sessions import book, confirm, money, start, take_quizzes
+from backend.test_sessions import agree, book, confirm, money, start, take_quizzes
 
-FREE = [(0, 0)]
+FREE = [(day, 0) for day in range(7)]
 
 
 def ring(app, slots=(FREE, FREE, FREE)):
@@ -30,10 +30,11 @@ def test_three_cycle_is_proposed_and_becomes_active_when_all_accept(app):
     assert cycle["status"] == "proposed" and not cycle["accepted"]
     assert [(s["teacher_id"], s["learner_id"], s["skill"]) for s in cycle["steps"]] == [
         (a, c, "sql"), (c, b, "git"), (b, a, "pandas")]
-    assert [s["times"] for s in cycle["steps"]] == [["0-0"], [], ["0-0"]]  # only your own pairs' times
+    mornings = [f"{day}-0" for day in range(7)]
+    assert [s["times"] for s in cycle["steps"]] == [mornings, [], mornings]  # only your own pairs' times
 
     url = f"/api/cycles/{cycle['id']}/accept"
-    assert book(ann, b).json["swap"] is False                        # proposed: still paid
+    assert book(ann, b).status_code == 409                           # proposed: nothing agreed yet
     assert ann.post(url).json["status"] == "proposed"
     assert ann.post(url).status_code == 409
     assert bob.post(url).json["status"] == "proposed"
@@ -91,7 +92,9 @@ def test_leaving_dissolves_the_cycle_and_it_is_not_proposed_again(app):
     assert ann.get("/api/cycles").json == []
     assert bob.post(f"/api/cycles/{cycle_id}/leave").status_code == 409
     assert booked["swap"] is True and ann.get("/api/sessions").json[0]["swap"] is True  # stays free
-    assert book(ann, b).json["swap"] is False                        # one-way, paid with credits
+    assert book(ann, b).status_code == 409                           # one-way again: ask first
+    agree(app, a, b)
+    assert book(ann, b).json["swap"] is False                        # paid with credits
     assert run(app) == 0
 
 

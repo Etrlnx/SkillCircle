@@ -76,8 +76,10 @@ def create_app(test_config=None):
     from .auth import bp as auth_bp
     from .exchange import bp as exchange_bp, form_cycles
     from .matching import bp as matching_bp
+    from .notifications import bp as notifications_bp
     from .plans import bp as plans_bp
     from .quizzes import bp as quizzes_bp
+    from .safety import bp as safety_bp
     from .sessions import bp as sessions_bp
     app.register_blueprint(auth_bp)
     app.register_blueprint(api_bp)
@@ -86,6 +88,8 @@ def create_app(test_config=None):
     app.register_blueprint(matching_bp)
     app.register_blueprint(exchange_bp)
     app.register_blueprint(plans_bp)
+    app.register_blueprint(notifications_bp)
+    app.register_blueprint(safety_bp)
 
     @app.errorhandler(HTTPException)
     def json_error(e):

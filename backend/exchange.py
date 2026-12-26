@@ -12,9 +12,11 @@ from core.credits import SWAP_MAX_GAP_HOURS
 from core.exchange import ACCEPT_HOURS, select_cycles
 
 from .auth import login_required
-from .matching import name_of, ranked_teachers, slots_of, still_matches
-from .models import ExchangeCycle, ExchangeCycleMember, LearningGoal, db
-from .sessions import booking_block, utc_now
+from .matching import ranked_teachers, still_matches
+from .models import ExchangeCycle, ExchangeCycleMember, LearningGoal, db, utc_now
+from .notifications import notify
+from .safety import name_of
+from .sessions import booking_block, slots_of
 
 bp = Blueprint("exchange", __name__, url_prefix="/api")
 
@@ -73,6 +75,8 @@ def form_cycles():
             ExchangeCycleMember(cycle_id=cycle.id, user_id=teacher, teaches_user_id=learner,
                                 skill_id=edges[teacher, learner][1])
             for teacher, learner in zip(members, members[1:] + members[:1]))
+        for teacher, learner in zip(members, members[1:] + members[:1]):
+            notify(teacher, "cycle_invite", learner, skill=edges[teacher, learner][1])
     db.session.commit()
     return len(chosen)
 

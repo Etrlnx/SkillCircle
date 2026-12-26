@@ -1,7 +1,7 @@
 """Matching endpoints (M7): ranked teachers for each learning goal, and match requests.
 
-The rules are in core/matching.py. A request only records that two people agreed: booking it is
-M10. Accepted requests running both ways form a swap (a two-person ExchangeCycle): sessions booked
+The rules are in core/matching.py. A request only records that two people agreed: booking it is in
+sessions.py. Accepted requests running both ways form a swap (a two-person ExchangeCycle): sessions booked
 under it move no credits.
 """
 from flask import Blueprint, abort, g, jsonify
@@ -12,9 +12,11 @@ from core.matching import (availability_overlap, eligible, goal_fit, is_beginner
 
 from .api import mastery_of
 from .auth import json_body, login_required
-from .models import (Availability, ExchangeCycle, ExchangeCycleMember, LearningGoal, LearningSession,
-                     MatchRequest, Skill, SkillOffered, StudentProfile, UserLanguage, db, now)
-from .sessions import OUTCOMES, active_swap, booking_block, confirmed_sessions, teaching_record
+from .models import (ExchangeCycle, ExchangeCycleMember, LearningGoal, LearningSession, MatchRequest, Skill,
+                     SkillOffered, UserLanguage, db, now)
+from .notifications import notify
+from .safety import blocked, name_of
+from .sessions import OUTCOMES, active_swap, booking_block, confirmed_sessions, slots_of, teaching_record
 
 bp = Blueprint("matching", __name__, url_prefix="/api")
 
@@ -26,17 +28,13 @@ def languages_of(user_id):
     return {l.language for l in UserLanguage.query.filter_by(user_id=user_id)}
 
 
-def slots_of(user_id):
-    return {(a.day, a.slot) for a in Availability.query.filter_by(user_id=user_id)}
-
-
-def name_of(user_id):
-    return db.session.get(StudentProfile, user_id).name
-
-
 def fits(teacher_id, learner_id, skill_id):
-    """The hard filters for one pair, apart from the learner's own block (booking_block)."""
-    return (teacher_id != learner_id
+    """The hard filters for one pair, apart from the learner's own block (booking_block).
+
+    Every way of pairing two people goes through here (matches, requests, cycles, study plan peers),
+    so this is where a block keeps them apart.
+    """
+    return (teacher_id != learner_id and not blocked(teacher_id, learner_id)
             and db.session.get(SkillOffered, (teacher_id, skill_id)) is not None
             and eligible(mastery_of(teacher_id).get(skill_id, 0.0), mastery_of(learner_id).get(skill_id, 0.0),
                          languages_of(teacher_id), languages_of(learner_id)))
@@ -170,6 +168,7 @@ def send_request():
         abort(409, "you already have an open request with this teacher")
     r = MatchRequest(learner_id=g.user.id, teacher_id=teacher_id, skill_id=skill_id)
     db.session.add(r)
+    notify(teacher_id, "request", g.user.id, skill=skill_id)
     db.session.commit()
     return jsonify(request_json(r)), 201
 
@@ -197,5 +196,6 @@ def answer_request(request_id, action):
         form_swap(r)
     elif was_accepted:
         dissolve_swaps(r)
+    notify(r.teacher_id if uid == r.learner_id else r.learner_id, f"request_{r.status}", uid, skill=r.skill_id)
     db.session.commit()
     return jsonify(request_json(r))

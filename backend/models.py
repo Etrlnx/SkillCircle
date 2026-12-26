@@ -17,6 +17,11 @@ def now():
     return datetime.now(timezone.utc)
 
 
+def utc_now():
+    """Naive UTC, which is what the database hands back."""
+    return now().replace(tzinfo=None)
+
+
 def one_of(column, values):
     """CHECK constraint limiting a column to a fixed set of values."""
     return db.CheckConstraint(f"{column} IN ({', '.join(repr(v) for v in values)})")

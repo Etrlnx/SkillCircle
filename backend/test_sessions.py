@@ -1,8 +1,10 @@
-"""M5 API tests: starter credits, booking, two-sided confirmation, settlement, graduation and stalls."""
+"""API tests: starter credits, booking, two-sided confirmation, reviews, settlement, graduation and stalls."""
 from datetime import datetime, timedelta, timezone
+from itertools import count
 
 from backend.ledger import balance
-from backend.models import CreditEntry, LearningSession, Mastery, Question, QuizAttempt, SessionMastery, User, db
+from backend.models import (CreditEntry, LearningSession, Mastery, MatchRequest, Question, QuizAttempt, SessionMastery,
+                            User, db)
 from backend.sessions import finish
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 
@@ -14,20 +16,34 @@ def master(app, user_id):
         db.session.commit()
 
 
+MORNINGS = [[day, 0] for day in range(7)]
+_days = count(1)  # every booking gets its own day, so sessions don't clash
+
+
+def agree(app, learner_id, teacher_id, skill="pandas"):
+    """The teacher has accepted the learner's request."""
+    with app.app_context():
+        db.session.add(MatchRequest(learner_id=learner_id, teacher_id=teacher_id, skill_id=skill, status="accepted"))
+        db.session.commit()
+
+
 def people(app):
-    """A learner and a teacher of pandas, each with their own logged-in client."""
+    """A learner and a teacher of pandas, free every morning, with the request between them accepted."""
     learner, teacher = app.test_client(), app.test_client()
     a = signup(learner, email="learner@x.ac.in").json["id"]
     b = signup(teacher, email="teacher@x.ac.in").json["id"]
     master(app, b)
     teacher.put("/api/profile/skills", json=dict(offered=[dict(skill="pandas", reported_level=5)]))
+    for client, name in ((learner, "Lee"), (teacher, "Tia")):
+        client.put("/api/profile", json=dict(name=name, languages=[dict(language="english")], availability=MORNINGS))
+    agree(app, a, b)
     return learner, teacher, a, b
 
 
-def book(learner, teacher_id, hours=1.0):
-    when = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
-    return learner.post("/api/sessions", json=dict(teacher_id=teacher_id, skill="pandas",
-                                                   starts_at=when, hours=hours))
+def book(learner, teacher_id, hours=1.0, **extra):
+    day = datetime.now(timezone.utc).date() + timedelta(days=next(_days))
+    body = dict(teacher_id=teacher_id, skill="pandas", starts_at=f"{day}T10:00:00+00:00", hours=hours)
+    return learner.post("/api/sessions", json=dict(body, **extra))
 
 
 def start(app, session_id):
@@ -158,3 +174,93 @@ def test_teaching_score_is_the_average_gain_after_three_sessions(app):
         assert topic["sessions"] == n + 1 and topic["scored"] == (n >= 2)
         assert topic["score"] == [0.5, 0.5, 1 / 3, 0.25][n]                          # 0.5, 0.5, 0, 0
     assert learner.get("/api/teaching-scores").json["topics"] == []                  # only your own teaching
+
+
+def test_booking_needs_agreement_a_shared_slot_and_no_clash(app):
+    learner, teacher, a, b = people(app)
+    day = datetime.now(timezone.utc).date() + timedelta(days=400)
+    at = lambda time, **extra: book(learner, b, starts_at=f"{day}T{time}", **extra)
+    assert at("13:00:00+05:30").status_code == 409                   # afternoon: neither is free
+    assert at("10:00:00+05:30", mode="in_person").status_code == 400  # where?
+    assert at("10:00:00+05:30", mode="phone").status_code == 400
+    r = at("10:00:00+05:30", mode="in_person", location="  Library  ")
+    assert r.status_code == 201 and (r.json["mode"], r.json["location"]) == ("in_person", "Library")
+    assert r.json["starts_at"] == f"{day}T04:30:00Z"                 # 10:00 is read where it was booked
+    assert at("10:30:00+05:30").status_code == 409                   # overlaps the first
+    assert at("11:00:00+05:30").status_code == 201                   # starts as it ends
+
+    with app.app_context():
+        MatchRequest.query.one().status = "cancelled"
+        db.session.commit()
+    r = at("09:00:00+05:30")
+    assert r.status_code == 409 and "request" in r.json["error"]
+
+
+def test_booking_options_list_agreed_teachers_and_shared_slots(app):
+    learner, teacher, a, b = people(app)
+    teacher.put("/api/profile", json=dict(name="Tia", languages=[dict(language="english")],
+                                          availability=[[2, 0], [3, 2]]))
+    [option] = learner.get("/api/booking-options").json["options"]
+    assert (option["teacher_id"], option["name"], option["skill"], option["slots"]) == (b, "Tia", "pandas", [[2, 0]])
+    assert teacher.get("/api/booking-options").json["options"] == []
+
+
+def test_either_person_can_cancel_before_the_start_and_credits_are_freed(app):
+    learner, teacher, a, b = people(app)
+    sid = book(learner, b, hours=3.0).json["id"]
+    assert book(learner, b).status_code == 409                       # all 3 credits are reserved
+    other = app.test_client()
+    signup(other, email="other@x.ac.in")
+    assert other.post(f"/api/sessions/{sid}/cancel").status_code == 404
+    assert teacher.post(f"/api/sessions/{sid}/cancel").json["status"] == "cancelled"
+    assert teacher.post(f"/api/sessions/{sid}/cancel").status_code == 409
+    again = book(learner, b).json["id"]
+    start(app, again)
+    assert learner.post(f"/api/sessions/{again}/cancel").status_code == 409
+
+
+def test_the_rating_reaches_the_multiplier_whoever_confirms_first(app):
+    learner, teacher, a, b = people(app)
+    sid = book(learner, b, hours=2.0).json["id"]
+    start(app, sid)
+    take_quizzes(app, sid)
+    assert confirm(teacher, sid, rating=5).status_code == 400        # the teacher can't rate
+    assert confirm(learner, sid, "no_show_teacher", rating=1).status_code == 400  # nothing to rate
+    confirm(teacher, sid)
+    assert confirm(learner, sid, rating=1, comment="Rushed").json["result"] == "settled"
+    assert money(teacher) == 4.5                                     # 3 + 2 x 0.75
+
+    [seen] = teacher.get("/api/sessions").json
+    assert seen["review"] == dict(rating=1, comment="Rushed")
+
+
+def test_the_teacher_sees_the_review_only_after_the_credits_settle(app):
+    learner, teacher, a, b = people(app)
+    sid = book(learner, b).json["id"]
+    start(app, sid)
+    assert confirm(learner, sid, rating=5, comment="Clear").json["review"] == dict(rating=5, comment="Clear")
+    assert teacher.get("/api/sessions").json[0]["review"] is None
+    assert confirm(teacher, sid).json["review"] is None              # agreed, but no quizzes yet
+
+
+def test_admin_sees_disputed_sessions(app):
+    learner, teacher, a, b = people(app)
+    sid = book(learner, b).json["id"]
+    start(app, sid)
+    confirm(learner, sid, "no_show_teacher")
+    assert learner.get("/api/admin/sessions").status_code == 403
+    with app.app_context():
+        db.session.get(User, a).role = "admin"
+        db.session.commit()
+    [row] = learner.get("/api/admin/sessions").json
+    assert row["id"] == sid and row["learner_confirmed"] and not row["teacher_confirmed"]
+    confirm(teacher, sid, "no_show_teacher")
+    assert learner.get("/api/admin/sessions").json == []             # agreed and penalised: settled
+
+    stuck = book(learner, b).json["id"]                              # agreed, but no quizzes: never settles
+    start(app, stuck)
+    confirm(learner, stuck)
+    confirm(teacher, stuck)
+    assert [row["id"] for row in learner.get("/api/admin/sessions").json] == [stuck]
+    learner.post(f"/api/admin/sessions/{stuck}/resolve", json=dict(outcome="cancelled"))
+    assert learner.get("/api/credits").json["committed"] == 0

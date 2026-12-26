@@ -1,6 +1,8 @@
 """Matching rules with hand-worked numbers, so the score can be checked on paper."""
+from datetime import datetime
+
 from core.matching import (availability_overlap, eligible, goal_fit, is_beginner, level_fit, match_score,
-                           reliability, teaching_factor, top_reasons)
+                           reliability, slot_of, teaching_factor, top_reasons)
 
 
 def close(a, b):
@@ -53,3 +55,11 @@ def test_score_and_reasons():
     assert top_reasons(factors, beginner=False) == ["level_fit", "goal_fit"]       # 20, 15
     none = dict.fromkeys(factors, 0.0)
     assert match_score(none, True) == 0 and top_reasons(none, True) == []
+
+
+def test_slot_of_a_start_time():
+    monday = lambda hour, minute=0: slot_of(datetime(2026, 1, 5, hour, minute))
+    assert monday(6) == (0, 0) and monday(11, 30) == (0, 0)
+    assert monday(12) == (0, 1) and monday(17) == (0, 2) and monday(21, 30) == (0, 2)
+    assert monday(5, 30) is None and monday(22) is None
+    assert slot_of(datetime(2026, 1, 11, 9)) == (6, 0)          # Sunday

@@ -11,6 +11,8 @@ TARGET_GAP = 0.3         # "one step ahead" scores highest
 BEGINNER_SHARE = 0.3     # a learner is a beginner under this share of the topic's expected hours
 TARGET_MASTERY = {3: 0.6, 4: 0.75, 5: 0.9}  # goal target level -> mastery
 NO_HISTORY_TEACHING = 0.5  # teaching factor before there is a score: the same as a gain of zero
+# the hours behind the availability grid: (first hour, end hour) of morning, afternoon and evening
+SLOT_HOURS = ((6, 12), (12, 17), (17, 22))
 # factor: (beginner weight, continuing weight)
 WEIGHTS = {"teaching": (30, 15), "level_fit": (20, 30), "reliability": (15, 15),
            "availability": (15, 15), "goal_fit": (10, 15)}
@@ -45,6 +47,15 @@ def level_fit(teacher_mastery, learner_mastery):
 def reliability(attended, total):
     """Teacher's share of sessions attended; 1.0 with no sessions yet (nothing missed)."""
     return attended / total if total else 1.0
+
+
+def slot_of(moment):
+    """The (day, slot) of the availability grid a session starting at this local time falls in, or None.
+
+    day 0 is Monday; slot 0 morning, 1 afternoon, 2 evening.
+    """
+    return next(((moment.weekday(), slot) for slot, (first, end) in enumerate(SLOT_HOURS)
+                 if first <= moment.hour < end), None)
 
 
 def availability_overlap(learner_slots, teacher_slots):
