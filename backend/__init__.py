@@ -7,7 +7,7 @@ Make someone an admin:        flask --app backend promote-admin someone@college.
 
 Configuration comes from environment variables:
   SECRET_KEY              signs session cookies (a random one is used if unset; logins reset on restart)
-  DATABASE_URL            default sqlite:///instance/skillcircle.db
+  DATABASE_URL            default: the MySQL database in docker-compose.yml
   ALLOWED_EMAIL_SUFFIXES  comma-separated email domain endings allowed to sign up (default empty: any domain)
 """
 import json
@@ -29,6 +29,7 @@ from .ledger import backfill_starter_credits
 from .models import Question, Skill, SkillPrerequisite, User, db
 
 ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_DATABASE_URL = "mysql+pymysql://skillcircle:skillcircle@127.0.0.1:3306/skillcircle"
 SKILLS_FILE = ROOT / "synthetic" / "skills.json"
 QUESTIONS_FILE = ROOT / "synthetic" / "questions.json"
 FRONTEND_DIST = ROOT / "frontend" / "dist"
@@ -50,13 +51,16 @@ def create_app(test_config=None):
     suffixes = os.environ.get("ALLOWED_EMAIL_SUFFIXES", "")
     app.config.update(
         SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
-        SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", f"sqlite:///{ROOT / 'instance' / 'skillcircle.db'}"),
+        SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL),
         ALLOWED_EMAIL_SUFFIXES=tuple(s.strip().lower() for s in suffixes.split(",") if s.strip()),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
     )
     if test_config:
         app.config.update(test_config)
+    if app.config["SQLALCHEMY_DATABASE_URI"].startswith("mysql"):
+        # read what others have committed once a row lock is released (MySQL's default keeps an old snapshot)
+        app.config.setdefault("SQLALCHEMY_ENGINE_OPTIONS", {"isolation_level": "READ COMMITTED"})
     if not os.environ.get("SECRET_KEY") and not app.testing:
         app.logger.warning("SECRET_KEY not set: using a random key, so logins reset when the server restarts")
 

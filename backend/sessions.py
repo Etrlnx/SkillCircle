@@ -22,7 +22,7 @@ OUTCOMES = ("completed", "no_show_learner", "no_show_teacher", "no_show_both")
 
 
 def utc_now():
-    """Naive UTC, which is what SQLite hands back."""
+    """Naive UTC, which is what the database hands back."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
@@ -73,8 +73,16 @@ def session_json(s):
                 settled=is_settled(s.id))
 
 
+def locked_session(session_id):
+    """The session, its row locked until commit, so two requests can't both settle it.
+
+    SQLite ignores the lock: there, writing already blocks every other writer.
+    """
+    return db.session.get(LearningSession, session_id, with_for_update=True)
+
+
 def own_session(session_id):
-    s = db.session.get(LearningSession, session_id)
+    s = locked_session(session_id)
     if s is None or g.user.id not in (s.learner_id, s.teacher_id):
         abort(404, "no such session")
     return s
@@ -190,7 +198,7 @@ def confirm_session(session_id):
         s.learner_confirmed = True
     else:
         s.teacher_confirmed = True
-    db.session.flush()     # takes SQLite's write lock, so two confirmations can't both settle
+    db.session.flush()
     db.session.refresh(s)
     result = finish(s) if s.learner_confirmed and s.teacher_confirmed else "waiting"
     db.session.commit()
@@ -202,7 +210,7 @@ def confirm_session(session_id):
 def resolve_session(session_id):
     """Settle a disputed or abandoned session, or cancel it."""
     outcome = json_body().get("outcome")
-    s = db.session.get(LearningSession, session_id)
+    s = locked_session(session_id)
     if s is None:
         abort(404, "no such session")
     if outcome not in (*OUTCOMES, "cancelled"):

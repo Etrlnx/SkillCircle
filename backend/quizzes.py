@@ -16,7 +16,7 @@ from .auth import admin_required, json_body, login_required
 from .generator import DIFFICULTIES, GenerationError, clean_question, generate_questions
 from .ledger import is_settled
 from .models import LearningSession, Mastery, Question, Quiz, QuizAttempt, Skill, db, now
-from .sessions import finish, utc_now
+from .sessions import finish, locked_session, utc_now
 
 bp = Blueprint("quizzes", __name__, url_prefix="/api")
 
@@ -194,12 +194,12 @@ def submit_quiz(quiz_id):
     if (not isinstance(answers, list) or len(answers) != len(questions)
             or not all(type(a) is int and 0 <= a < len(q.options) for a, q in zip(answers, questions))):
         abort(400, "send one option number for every question")
-    s = db.session.get(LearningSession, quiz.session_id) if quiz.session_id else None
+    s = locked_session(quiz.session_id) if quiz.session_id else None
     if s:
         check_window(s, quiz.kind)
         if QuizAttempt.query.filter_by(session_id=s.id, user_id=g.user.id, kind=quiz.kind).first():
             abort(409, f"you have already taken this {quiz.kind}-quiz")
-    # claiming the quiz takes SQLite's write lock, so a double submit can't count twice
+    # claiming the quiz locks its row, so a double submit can't count twice
     if not Quiz.query.filter_by(id=quiz.id, submitted_at=None).update({"submitted_at": now()}):
         abort(409, "this quiz has already been answered")
 

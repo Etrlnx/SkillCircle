@@ -1,0 +1,24 @@
+# The development database: docker compose up -d
+# Local use only: reachable from this machine alone, and these passwords are not secrets.
+services:
+  db:
+    image: mysql:8.4
+    container_name: skillcircle-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: skillcircle
+      MYSQL_USER: skillcircle
+      MYSQL_PASSWORD: skillcircle
+      MYSQL_ROOT_PASSWORD: skillcircle-root
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - dbdata:/var/lib/mysql
+    healthcheck:
+      # over TCP, so it stays unhealthy while the first-run setup server is up
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uskillcircle", "-pskillcircle"]
+      interval: 5s
+      retries: 30
+
+volumes:
+  dbdata:

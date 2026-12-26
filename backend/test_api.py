@@ -1,5 +1,11 @@
-"""API tests against an in-memory database seeded with synthetic/skills.json."""
+"""API tests on a fresh database seeded with synthetic/skills.json.
+
+SQLite in memory by default. Set TEST_DATABASE_URL to run them on MySQL: that database is wiped.
+"""
+import os
+
 import pytest
+from sqlalchemy import create_engine
 
 from backend import create_app
 from backend.models import Mastery, User, db
@@ -7,7 +13,24 @@ from backend.models import Mastery, User, db
 
 @pytest.fixture
 def app():
-    return create_app({"TESTING": True, "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:", "SECRET_KEY": "test"})
+    url = os.environ.get("TEST_DATABASE_URL", "sqlite:///:memory:")
+    config = {"TESTING": True, "SQLALCHEMY_DATABASE_URI": url, "SECRET_KEY": "test"}
+    if url == "sqlite:///:memory:":
+        yield create_app(config)
+        return
+    assert url.rstrip("/").split("?")[0].endswith("_test"), "the test database is wiped: its name must end in _test"
+    wipe(url)
+    app = create_app(config)
+    yield app
+    with app.app_context():
+        db.session.remove()
+        db.engine.dispose()
+
+
+def wipe(url):
+    engine = create_engine(url)
+    db.metadata.drop_all(engine)
+    engine.dispose()
 
 
 @pytest.fixture
