@@ -90,7 +90,7 @@ skill-tree topic. Nothing outside the app is tracked.
 | Same-pair limit | From the 4th session in 30 days between the same teacher and learner in the same direction, the multiplier is halved |
 | Credit-eligible sessions | Only sessions with a pre- and post-quiz and hours confirmed by both |
 | No-show | The absent person loses 1 credit; the other is refunded |
-| Exchange cycles | Credit-neutral: each member teaches and learns the same hours (two-person swaps allow a 4 h gap, section 4) |
+| Exchange cycles | Credit-neutral: no credits move while nobody is more than 4 h ahead of what they have taught (section 4) |
 
 Why these rules: every teaching hour is rewarded (not only learn-then-teach, or students who already
 knew a skill earn nothing); ratings can raise credits only within a cap (friends trading 5-star
@@ -143,11 +143,12 @@ requests running both ways form a **swap**: sessions booked while it lasts need 
 none (no-show penalties still apply), and they still count for hours and teaching scores. Either person
 can end it by cancelling a request; sessions already booked stay free.
 
-A swap session is free only while the learner stays at most **4 hours ahead** of what they have taught
-back to that person; a session that would cross the limit is paid with credits like any other. Booked
-sessions count as received, but only sessions both confirmed count as taught back. This limits the
-imbalance, it does not make time equal; stronger fairness rules are left for later (v2 exchange
-clearing).
+A swap session is free only while the learner stays at most **4 hours ahead**: hours received from that
+teacher, minus hours the learner has taught in the cycles where that teacher teaches them (back to the
+teacher in a two-person swap, to the third member in a three-person cycle). A session that would cross
+the limit is paid with credits like any other. Booked sessions count as received, but only sessions both
+confirmed count as taught. This limits the imbalance, it does not make time equal; stronger fairness
+rules are left for later (v2 exchange clearing).
 
 **Synthetic check** ([synthetic/evaluate_matching.py](synthetic/evaluate_matching.py), 511 searches in
 weeks 11-12, seed 42), expected values under the generator's own booking and learning formulas:
@@ -180,11 +181,14 @@ it than without (section 4).
 ### 6. Group exchange: 3-person cycles
 
 Kidney-exchange style (Roth, Sönmez & Ünver 2004): build a directed graph with edge A→B when A passes
-the hard filters for something B wants, weighted by the match score.
+the hard filters for something B wants and the two share a free slot, weighted by the match score.
+Selection runs as a batch (`flask --app backend form-cycles`, e.g. weekly) over everyone who is not
+already in a cycle; members see proposals on the Matches page.
 
 1. Find all 2-cycles (mutual matches) and 3-cycles.
 2. **Greedy selection**: sort cycles by total score, take a cycle if none of its members is already taken.
-3. **Acceptance**: every member must accept within 48 hours, or the cycle dissolves.
+3. **Acceptance**: every member must accept within 48 hours, or the cycle dissolves. A declined,
+   expired or ended cycle is not proposed again.
 4. **Scheduling**: each pair schedules separately (A→B, B→C, C→A). The three never need a common slot,
    only each teaching pair does.
 5. **Dropout**: if one member drops out, the cycle dissolves and the others fall back to one-way
@@ -192,7 +196,19 @@ the hard filters for something B wants, weighted by the match score.
 
 **Known MVP issues**, fixed by ILP in v2: greedy can lock in one high-scoring cycle that blocks two
 cycles worth more together; selection ignores fairness (who has waited longest, credit balance);
-a student who appears in many cycles is decided by order, not optimally.
+a student who appears in many cycles is decided by order, not optimally; and ranking by **total** score
+favours three-person cycles over two-person swaps. A cycle has no end of its own, so its members are
+only matched again after someone leaves.
+
+**Synthetic check** ([synthetic/evaluate_exchange.py](synthetic/evaluate_exchange.py), one selection at
+week 11 over 600 students):
+
+| Seed | 42 | 1 | 2 |
+|---|---|---|---|
+| Cycles chosen (2-person / 3-person) | 1 / 59 | 3 / 67 | 1 / 63 |
+| Students who could be in a cycle | 330 | 326 | 325 |
+| of them left out | 151 | 119 | 134 |
+| Chosen cycles that block two better ones | 26 of 60 | 27 of 70 | 40 of 64 |
 
 ### 7. AI tools
 
@@ -338,13 +354,15 @@ core/
   bkt.py             Bayesian Knowledge Tracing and the prerequisite cap
   teaching.py        learning gain and teacher score
   matching.py        hard filters, match factors, score and reasons
+  exchange.py        2- and 3-person cycles, greedy selection
   test_*.py          hand-worked tests
 backend/
-  __init__.py        Flask app, config, CLI (seed-skills, import-questions, promote-admin), serves the built frontend
+  __init__.py        Flask app, config, CLI (seed-skills, import-questions, form-cycles, promote-admin), serves the built frontend
   models.py          database schema
   auth.py            sign-up, login, roles
   ledger.py          stored credit ledger, settles sessions with core/credits.py
   matching.py        ranked teachers and match requests
+  exchange.py        exchange cycles: proposals, acceptance, dropout
   sessions.py        booking, confirmation, credits and progress endpoints
   api.py             profile, skills, skill tree
   quizzes.py         question review and placement / pre / post / practice quizzes
@@ -358,7 +376,7 @@ synthetic/
   questions.json     starter questions (Python Basics, Pandas, Git), imported as pending
   generate.py        synthetic campus generator
   replay_credits.py  settles generated sessions with core/credits.py
-  evaluate_*.py      teaching score and matching checked against the hidden truth
+  evaluate_*.py      teaching score, matching and cycle selection measured on synthetic data
   DATA_CARD.md       every column and assumption
   out/               generated data (git-ignored)
 ```

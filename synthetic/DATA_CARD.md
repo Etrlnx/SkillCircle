@@ -161,7 +161,7 @@ wants) have no split.
   Compare BKT and DKT on ASSISTments only.
 - Booking behaviour ignores credits. The replay reports sessions that credits would have blocked
   instead of simulating learners changing behaviour.
-- No exchange cycles are simulated yet; cycle logic (M8) builds them from teaches and wants.
+- No exchange cycles are simulated; `evaluate_exchange.py` builds them from teaches and wants.
 - Skill popularity, branch affinities and trait distributions are plausible guesses, not measured.
 
 ## Credit replay: first results (seed 42, MVP rule values)
