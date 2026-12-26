@@ -38,7 +38,7 @@ function freeTimes(slots, slotHours) {
   }).flat().filter((x) => x.times.length > 0)
 }
 
-function Booking({ booking, names, balance, onBooked }) {
+function Booking({ booking, names, onBooked }) {
   const t = useT()
   const locale = LOCALES[useContext(LangContext)]
   const [form, setForm] = useState({ who: 0, when: '', time: '', hours: 1, mode: 'online', location: '' })
@@ -74,7 +74,6 @@ function Booking({ booking, names, balance, onBooked }) {
 
   return (
     <form onSubmit={book}>
-      <p className="muted">{t('Credits you can spend: {credits}. A session costs 1 per hour unless it is a swap.', { credits: balance })}</p>
       <label>
         {t('With')}
         <select value={form.who} onChange={(e) => set({ who: Number(e.target.value), when: '', time: '' })}>
@@ -288,9 +287,10 @@ export default function Sessions() {
   return (
     <section className="card">
       <h1>{t('Sessions')}</h1>
+      <p className="muted">{t('Credits you can spend: {credits}. A session costs 1 per hour unless it is a swap.', { credits: data.balance })}</p>
       <h2>{t('Book a session')}</h2>
       {data.booking.options.length > 0
-        ? <Booking booking={data.booking} names={data.names} balance={data.balance} onBooked={load} />
+        ? <Booking booking={data.booking} names={data.names} onBooked={load} />
         : <p className="muted">{t('You can book once a teacher accepts your request.')} <Link to="/matches">{t('Matches')}</Link></p>}
 
       <p className="muted">
