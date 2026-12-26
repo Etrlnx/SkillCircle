@@ -1,7 +1,7 @@
 """Database schema for the SkillCircle MVP (README "Database").
 
-MySQL through SQLAlchemy; the tests can also run on SQLite, so queries stay standard SQL. Tables for later phases (quizzes, sessions, credits, cycles, plans,
-safety) are defined now so the schema is reviewed once.
+MySQL through SQLAlchemy; the tests can also run on SQLite, so queries stay standard SQL. Every MVP
+table is defined here, so the schema is reviewed in one place.
 """
 from datetime import datetime, timezone
 

@@ -426,7 +426,7 @@ core/
   plan.py            study plan hours, dates and the target-date check
   test_*.py          hand-worked tests
 backend/
-  __init__.py        Flask app, config, CLI (seed-skills, import-questions, form-cycles, promote-admin), serves the built frontend
+  __init__.py        Flask app, config, CLI (seed-skills, import-questions, seed-demo, form-cycles, promote-admin), serves the built frontend
   models.py          database schema
   auth.py            sign-up, login, roles
   ledger.py          stored credit ledger, settles sessions with core/credits.py
@@ -447,7 +447,7 @@ frontend/
 tools/build_index.py regenerates index.json
 synthetic/
   skills.json        seed skill graph (prerequisite DAG)
-  questions.json     starter questions (Python Basics, Pandas, Git), imported as pending
+  questions.json     starter questions for all 35 skills, imported as pending
   generate.py        synthetic campus generator
   replay_credits.py  settles generated sessions with core/credits.py
   evaluate_*.py      teaching score, matching and cycle selection measured on synthetic data

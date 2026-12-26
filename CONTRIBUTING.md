@@ -36,7 +36,7 @@ $env:TEST_DATABASE_URL = "mysql+pymysql://skillcircle:skillcircle@127.0.0.1:3306
 ## Layout
 
 ```
-core/        pure rule logic (credits, skill tree, BKT, teaching score, matching): no Flask, no database
+core/        pure rule logic (credits, skill tree, BKT, teaching score, matching, cycles, study plans): no Flask, no database
 backend/     Flask API and database schema; calls core/ instead of re-implementing rules
 frontend/    React app (Vite)
 synthetic/   synthetic campus generator and replays of the core rules over its data

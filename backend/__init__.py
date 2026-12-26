@@ -4,6 +4,7 @@ Run the API in development:   flask --app backend run --debug
 Seed or refresh skills:       flask --app backend seed-skills
 Load starter questions:       flask --app backend import-questions
 Make someone an admin:        flask --app backend promote-admin someone@college.ac.in
+Propose exchange cycles:      flask --app backend form-cycles
 Fill a throwaway database:    flask --app backend seed-demo   (DEMO.md)
 
 Configuration comes from environment variables:
