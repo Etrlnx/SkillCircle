@@ -58,7 +58,7 @@ flask --app backend form-cycles          # propose exchange cycles (M8)
 flask --app backend seed-skills          # reload synthetic/skills.json after editing it
 flask --app backend import-questions     # load synthetic/questions.json as pending questions
 flask --app backend import-questions --approve   # testing only: skip the review
-flask --app backend promote-admin you@college.ac.in
+flask --app backend promote-admin you@college.ac.in   # adds the Admin page to that account
 ```
 
 Environment variables: `SECRET_KEY` (set it outside development, or logins reset on restart),
@@ -83,8 +83,10 @@ client or replace the generator function, as `backend/test_plans.py` does.
    arithmetic on paper.
 5. **Rule logic stays pure**: functions take values and return values. Database and HTTP code
    live in the app layer.
-6. **Formatting**: 4-space indents, lines under ~110 characters, `snake_case` for Python.
-7. **Commits**: [Conventional Commits](https://www.conventionalcommits.org/)
+6. **Pairing two people?** Go through `fits()` (matching) or `agreed()` (booking), which apply blocks.
+   Anything sent from one user to another goes through `notify()`, which does too.
+7. **Formatting**: 4-space indents, lines under ~110 characters, `snake_case` for Python.
+8. **Commits**: [Conventional Commits](https://www.conventionalcommits.org/)
    (`feat:`, `fix:`, `docs:`, `test:`, `chore:`, `refactor:`), one logical change per commit.
 
 ## Before you push

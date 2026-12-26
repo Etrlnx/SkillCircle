@@ -234,6 +234,22 @@ week 11 over 600 students):
   LLM. Without Claude credentials the plan is still built, with empty activity and revision text. The LLM is
   sent skill names, planned hours and whether the learner is stuck, nothing that identifies them.
 
+### 8. Sessions, reviews and notifications
+
+| Rule | MVP value |
+|---|---|
+| Who can be booked | A teacher who accepted the learner's request, or who teaches them in an active cycle. The learner books |
+| When | A start time in a slot both marked as free: morning 06:00–12:00, afternoon 12:00–17:00, evening 17:00–22:00. The screen offers the next two weeks in half-hour steps |
+| Time zone | One campus: free slots have no time zone and are read in the zone the booking was made in |
+| Clashes | Neither person may already have a session in those hours |
+| How | Online (meeting link optional) or in person (place required) |
+| Cancelling | Either person, before it starts; reserved credits are freed |
+| Review | With "it took place" the learner gives a 1–5 rating and an optional comment. It sets the multiplier in section 3, so it travels with the confirmation (the API treats no rating as 3). The teacher sees it once the credits settle |
+| Notifications | In the app only: requests and their answers, cycle invitations, bookings, cancellations, "now confirm", a reminder within 24 hours of a session and one to confirm a finished session. There is no email and no scheduler: reminders are written when notifications are next read |
+
+A session with a missing quiz never settles (module 3), so the learner's credits stay reserved until an
+admin cancels it from the admin page.
+
 ## v2 release
 
 | Upgrade | What changes | Fixes |
@@ -260,8 +276,21 @@ is checked in code there.
 
 ## Trust and safety
 
-Email sign-up (any valid address for now; limit domains with `ALLOWED_EMAIL_SUFFIXES`; a verification email is still to do), report and block, no-show penalties, quiz and progress data visible only to
-the student and their session partners, consent at sign-up.
+- **Sign-up:** email (any valid address for now; limit domains with `ALLOWED_EMAIL_SUFFIXES`; a
+  verification email is still to do), with data-use consent.
+- **Report:** a student can report anyone they can come across (a listed teacher, or a request, session or
+  cycle partner). Admins read and resolve reports; the person reported is not told.
+- **Block:** works both ways and holds on every way of pairing two people: matching, requests, cycles,
+  booking and study plan peers. It cancels their open requests and upcoming sessions, dissolves cycles they
+  share, stops notifications between them and hides review comments from the person the block is against.
+  Lifting it does not bring back what ended.
+- **No-show penalties** (section 3).
+- **Privacy:** quiz answers, mastery, progress, credits and study plans are only ever returned to their
+  owner. Sessions, with their place and review, go to the two people in them and to admins. Other students
+  see a name, a match score with its reasons, and shared free times. The score and reasons are worked out
+  from mastery, so they hint at it; the underlying values stay on the server.
+- **Admin page:** reports, unsettled sessions, users, skills and question review. There is no way to suspend
+  an account yet.
 
 ## Data strategy: synthetic campus
 
@@ -378,14 +407,17 @@ backend/
   ledger.py          stored credit ledger, settles sessions with core/credits.py
   matching.py        ranked teachers and match requests
   exchange.py        exchange cycles: proposals, acceptance, dropout
-  sessions.py        booking, confirmation, credits and progress endpoints
+  sessions.py        booking, confirmation, reviews, credits and progress endpoints
+  notifications.py   in-app notifications and reminders
+  safety.py          report and block; the admin's reports and users
   api.py             profile, skills, skill tree
   quizzes.py         question review and placement / pre / post / practice quizzes
   plans.py           study plans: building, editing, regeneration when stuck
   generator.py       the Claude calls: quiz questions and study plan text
   test_*.py          API tests
 frontend/
-  src/               React app: login / sign-up, profile, skill tree, matches, study plan, quizzes, question review, sessions; English / Hindi / Tamil
+  src/               React app: login / sign-up, profile, skill tree, matches, study plan, quizzes, sessions,
+                     notifications, admin and question review; English / Hindi / Tamil
 tools/build_index.py regenerates index.json
 synthetic/
   skills.json        seed skill graph (prerequisite DAG)
