@@ -186,23 +186,21 @@ def test_generator_keeps_only_usable_questions():
 
 def test_import_questions_command(app, tmp_path):
     run = app.test_cli_runner().invoke
-    assert "190 questions added" in run(args=["import-questions"]).output
+    assert "350 questions added" in run(args=["import-questions"]).output
     assert "0 questions added" in run(args=["import-questions"]).output          # re-running is safe
     with app.app_context():
-        assert Question.query.filter_by(status="pending").count() == 190          # a person approves them
-        for skill in ("python_basics", "pandas", "git"):
-            assert Question.query.filter_by(skill_id=skill).count() == 10       # enough for one retake
+        assert Question.query.filter_by(status="pending").count() == 350          # a person approves them
         for skill in db.session.scalars(db.select(Skill.id)):
-            assert Question.query.filter_by(skill_id=skill).count() >= 5       # every skill can be placed
+            assert Question.query.filter_by(skill_id=skill).count() >= 10      # a placement and one retake
     good = dict(skill="git", difficulty="easy", prompt="New?", options=["a", "b"], answer_index=0)
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps([good, dict(good, prompt="Other?", answer_index=7)]))
     result = run(args=["import-questions", "--file", str(bad)])
     assert result.exit_code == 1 and "question 2" in result.output
     with app.app_context():
-        assert Question.query.count() == 190                                    # nothing half-written
+        assert Question.query.count() == 350                                    # nothing half-written
         db.session.get(Question, 1).status = "rejected"
         db.session.commit()
-    assert "189 pending questions approved" in run(args=["import-questions", "--approve"]).output
+    assert "349 pending questions approved" in run(args=["import-questions", "--approve"]).output
     with app.app_context():
         assert db.session.get(Question, 1).status == "rejected"                  # a reviewer's no stands
