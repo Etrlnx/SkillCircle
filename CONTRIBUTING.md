@@ -22,8 +22,9 @@ Tables are created and skills seeded on first run. Data lives in a Docker volume
 Without Docker, install MySQL yourself and set `DATABASE_URL`
 (`mysql+pymysql://user:password@host:3306/name`).
 
-`python -m pytest` needs no database (SQLite in memory). To run the API tests on MySQL too, create a
-database whose name ends in `_test` (it is wiped), then:
+`python -m pytest` needs no database (SQLite in memory). Two tests of simultaneous requests are skipped
+there: they need MySQL's row locks. To run the API tests on MySQL too, create a database whose name ends in
+`_test` (it is wiped), then:
 
 ```powershell
 docker exec skillcircle-mysql mysql -uroot -pskillcircle-root -e "CREATE DATABASE skillcircle_test; GRANT ALL ON skillcircle_test.* TO 'skillcircle'@'%'"
@@ -59,6 +60,7 @@ flask --app backend seed-skills          # reload synthetic/skills.json after ed
 flask --app backend import-questions     # load synthetic/questions.json as pending questions
 flask --app backend import-questions --approve   # testing only: skip the review
 flask --app backend promote-admin you@college.ac.in   # adds the Admin page to that account
+flask --app backend seed-demo            # demo accounts, on an empty throwaway database (DEMO.md)
 ```
 
 Environment variables: `SECRET_KEY` (set it outside development, or logins reset on restart),

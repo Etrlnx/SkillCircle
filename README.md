@@ -87,7 +87,7 @@ skill-tree topic. Nothing outside the app is tracked.
 | Loop bonus | +0.25 if the teacher learned that topic on SkillCircle (learn → teach loop) |
 | Starter credits | 3 on sign-up, so new students can book their first sessions |
 | Earning cap | 10 credits per week |
-| Same-pair limit | From the 4th session in 30 days between the same teacher and learner in the same direction, the multiplier is halved |
+| Same-pair limit | From the 4th session in 30 days between the same teacher and learner in the same direction, the multiplier is halved (whichever order they are confirmed in) |
 | Credit-eligible sessions | Only sessions with a pre- and post-quiz and hours confirmed by both |
 | No-show | The absent person loses 1 credit; the other is refunded |
 | Exchange cycles | Credit-neutral: no credits move while nobody is more than 4 h ahead of what they have taught (section 4) |
@@ -151,7 +151,8 @@ confirmed count as taught. This limits the imbalance, it does not make time equa
 rules are left for later (v2 exchange clearing).
 
 **Synthetic check** ([synthetic/evaluate_matching.py](synthetic/evaluate_matching.py), 511 searches in
-weeks 11-12, seed 42), expected values under the generator's own booking and learning formulas:
+weeks 11-12, seed 42), expected values under the generator's own booking and learning formulas
+(`python synthetic/generate.py --seed 42`, then `python synthetic/evaluate_matching.py`):
 
 | | Subject only | Rules | Rules without teaching score |
 |---|---|---|---|
@@ -173,7 +174,8 @@ that). It replaces star ratings as the main quality signal in matching.
 
 **First synthetic result (not what we expected):** across teacher-topics with 3+ sessions, average
 gain correlates 0.21 with true teaching quality, star ratings 0.40
-([synthetic/evaluate_teaching.py](synthetic/evaluate_teaching.py)). One session's gain from 3- and
+([synthetic/evaluate_teaching.py](synthetic/evaluate_teaching.py), seed 42; 154 teacher-topics). Seeds 1 and 2 give
+0.11 against 0.35 and 0.24 against 0.43, so the M6 target is **not met**. One session's gain from 3- and
 5-question quizzes is mostly noise (mean 0.11, standard deviation 0.35), and the generator's ratings
 are driven partly by the true gain. The score kept its planned weight: matching still gains more with
 it than without (section 4).
@@ -201,7 +203,7 @@ favours three-person cycles over two-person swaps. A cycle has no end of its own
 only matched again after someone leaves.
 
 **Synthetic check** ([synthetic/evaluate_exchange.py](synthetic/evaluate_exchange.py), one selection at
-week 11 over 600 students):
+week 11 over 600 students; `python synthetic/evaluate_exchange.py` after generating with that `--seed`):
 
 | Seed | 42 | 1 | 2 |
 |---|---|---|---|
@@ -248,7 +250,8 @@ week 11 over 600 students):
 | Notifications | In the app only: requests and their answers, cycle invitations, bookings, cancellations, "now confirm", a reminder within 24 hours of a session and one to confirm a finished session. There is no email and no scheduler: reminders are written when notifications are next read |
 
 A session with a missing quiz never settles (module 3), so the learner's credits stay reserved until an
-admin cancels it from the admin page.
+admin cancels it from the admin page. The same happens if a no-show penalty has eaten into the reserved
+credits, so the learner can no longer pay.
 
 ## v2 release
 
@@ -310,12 +313,24 @@ python synthetic/replay_credits.py
 
 Every column and assumption is documented in [synthetic/DATA_CARD.md](synthetic/DATA_CARD.md).
 The replay settles every session with the MVP credit rules ([core/credits.py](core/credits.py)) and
-reports the economy's health. First result: with 3 starter credits, 22% of sessions would be blocked;
-with 6, 4%. M5 was built with 3; the value is still to be decided before the pilot.
+reports the economy's health.
+
+| Credit economy, 3 starter credits (600 students, 12 weeks) | Seed 42 | Seed 1 | Seed 2 |
+|---|---|---|---|
+| Sessions blocked for lack of credits | 22.4% | 19.5% | 19.6% |
+| Earned / spent per week | 114 / 108 | 100 / 97 | 106 / 98 |
+| Balance mean / median | 2.05 / 0.75 | 1.86 / 0.62 | 2.21 / 1.00 |
+| Students at 0 or below | 33.0% | 33.8% | 27.7% |
+| Gini of balances | 0.75 | 0.73 | 0.69 |
+
+For another seed, give every script the same folder: `generate.py --seed 1 --out synthetic/out/seed1`, then
+`replay_credits.py --out synthetic/out/seed1`. With 6 starter credits, 3-4% of sessions would be blocked
+([DATA_CARD.md](synthetic/DATA_CARD.md)). M5 was built with 3; the value is still to be decided before the pilot.
 
 ## Getting started
 
-Setup, layout and coding conventions are in [CONTRIBUTING.md](CONTRIBUTING.md).
+Setup, layout and coding conventions are in [CONTRIBUTING.md](CONTRIBUTING.md). To see the MVP working with
+demo accounts, follow [DEMO.md](DEMO.md).
 
 ```powershell
 python -m venv .venv
@@ -362,7 +377,16 @@ Flask serves everything at http://localhost:5000.
 | Teaching score | Correlation with true teaching quality vs star ratings | Same with shrinkage |
 | Credit economy | Balance distribution (Gini), earn vs spend per week, share of students stuck at 0 | Same with fairness term |
 
-Results are reported only after actual testing.
+Results are reported only after actual testing. The functional row is covered by `python -m pytest`
+([backend/test_flows.py](backend/test_flows.py), [backend/test_ledger.py](backend/test_ledger.py)); the
+matching, exchange, teaching score and credit economy results are in sections 4-6 and "Data strategy".
+The assessment row (mastery against synthetic truth) has not been measured, and the classmate pilot has not
+been run ([DEMO.md](DEMO.md) has its checklist).
+
+**Where the MVP differs from the detailed project report:** there is no tutor marketplace or tutor search
+(see "Future scope"); profiles have no preferred language; subject and language are hard filters rather than
+40% and 15% of the match score, which also weighs teaching score and reliability; and learners' practice
+quizzes come from the reviewed bank, 5 at a time, without choosing difficulty or number.
 
 ## Limitations
 
@@ -387,6 +411,7 @@ Results are reported only after actual testing.
 ```
 README.md            this plan
 CONTRIBUTING.md      setup, layout, coding conventions
+DEMO.md              MVP demo script and pilot checklist
 TASKS.md             ordered task list (MVP, then v2)
 kg.json              knowledge graph of modules, techniques and decisions
 index.json           comments and docstrings mapped to files (generated)
@@ -414,6 +439,7 @@ backend/
   quizzes.py         question review and placement / pre / post / practice quizzes
   plans.py           study plans: building, editing, regeneration when stuck
   generator.py       the Claude calls: quiz questions and study plan text
+  demo.py            demo accounts for DEMO.md (seed-demo)
   test_*.py          API tests
 frontend/
   src/               React app: login / sign-up, profile, skill tree, matches, study plan, quizzes, sessions,

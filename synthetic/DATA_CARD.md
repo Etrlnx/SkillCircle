@@ -175,4 +175,4 @@ wants) have no split.
 
 With 3 starter credits, a fifth of bookings would be refused and a third of students end at zero,
 because most students learn more than they teach. Raising starter credits to 6 fixes most of it.
-To be decided before M5.
+M5 was built with 3; to be decided before the pilot.
