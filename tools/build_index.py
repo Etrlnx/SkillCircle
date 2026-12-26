@@ -1,4 +1,4 @@
-"""Rebuild index.json: every docstring and comment in the codebase, mapped to its file.
+"""Rebuild index.json: every Python docstring and comment in the codebase, mapped to its file.
 
 Each entry records the line, the kind (docstring/comment), the enclosing scope
 (module, class or function) and the text, so the team, or an LLM, can see what
@@ -58,7 +58,7 @@ def index_python(path):
 
 
 def main():
-    # ponytail: Python only; add a JS/JSX comment scanner when the React code lands
+    # ponytail: Python only, frontend JS/JSX comments are not indexed; add a scanner if that is needed
     files = {}
     for path in sorted(ROOT.rglob("*.py")):
         rel = path.relative_to(ROOT)

@@ -12,13 +12,30 @@ pip install -r requirements.txt
 
 **Node 20+** for the React frontend. Check with `node --version`, then run `npm install` in `frontend/`.
 
-**Database**: nothing to install. SQLite is built into Python; the file is `instance/skillcircle.db`
-(git-ignored), created and seeded with skills on first run.
+**Database**: MySQL 8.4 in Docker. Start Docker Desktop, then:
+
+```powershell
+docker compose up -d --wait
+```
+
+Tables are created and skills seeded on first run. Data lives in a Docker volume and survives restarts.
+Without Docker, install MySQL yourself and set `DATABASE_URL`
+(`mysql+pymysql://user:password@host:3306/name`).
+
+`python -m pytest` needs no database (SQLite in memory). To run the API tests on MySQL too, create a
+database whose name ends in `_test` (it is wiped), then:
+
+```powershell
+docker exec skillcircle-mysql mysql -uroot -pskillcircle-root -e "CREATE DATABASE skillcircle_test; GRANT ALL ON skillcircle_test.* TO 'skillcircle'@'%'"
+```
+```powershell
+$env:TEST_DATABASE_URL = "mysql+pymysql://skillcircle:skillcircle@127.0.0.1:3306/skillcircle_test"; python -m pytest
+```
 
 ## Layout
 
 ```
-core/        pure rule logic (credits, skill tree, later BKT and matching): no Flask, no database
+core/        pure rule logic (credits, skill tree, BKT, teaching score, matching): no Flask, no database
 backend/     Flask API and database schema; calls core/ instead of re-implementing rules
 frontend/    React app (Vite)
 synthetic/   synthetic campus generator and replays of the core rules over its data
@@ -39,6 +56,7 @@ Useful commands:
 ```powershell
 flask --app backend seed-skills          # reload synthetic/skills.json after editing it
 flask --app backend import-questions     # load synthetic/questions.json as pending questions
+flask --app backend import-questions --approve   # testing only: skip the review
 flask --app backend promote-admin you@college.ac.in
 ```
 

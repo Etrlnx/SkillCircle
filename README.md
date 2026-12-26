@@ -125,10 +125,13 @@ hours are under 30% of its expected hours; beginners get the highest-rated expla
 |---|---|---|---|
 | Teaching score | Teacher's average learning gain in this topic (0.5 if no history) | 30 | 15 |
 | Level fit | `1 − |gap − 0.3| / 0.3`, clipped to 0–1, where gap = teacher − learner mastery | 20 | 30 |
-| Reliability | Teacher's share of sessions attended | 15 | 15 |
+| Reliability | Teacher's share of sessions attended (1 with none yet) | 15 | 15 |
 | Availability overlap | Shared free slots ÷ learner's free slots | 15 | 15 |
-| Language preference | 1 if the preferred languages match, else 0.5 | 10 | 10 |
 | Goal fit | 1 if teacher mastery ≥ learner's target (level 3 / 4 / 5 = mastery 0.6 / 0.75 / 0.9), else 0 | 10 | 15 |
+
+The score is the weighted average of the factors. There is no language factor: a shared language is
+already a hard filter. Teaching score is not in the app's score yet (M6 is still open); until then the
+other weights are rescaled.
 
 Level fit targets a teacher about one step ahead (0.3 mastery). This follows Vygotsky's *zone of
 proximal development*: a near-peer a step ahead explains better than someone far beyond the learner.
@@ -141,6 +144,12 @@ The top 2 factors are shown as the "why this match" reasons.
 Learning gain per session = post-quiz score − pre-quiz score. A teacher's score in a topic is
 the average gain over their sessions in it, shown once they have at least 3 sessions (0.5 before
 that). It replaces star ratings as the main quality signal in matching.
+
+**First synthetic result (not what we expected):** across teacher-topics with 3+ sessions, average
+gain correlates 0.21 with true teaching quality, star ratings 0.40
+([synthetic/evaluate_teaching.py](synthetic/evaluate_teaching.py)). One session's gain from 3- and
+5-question quizzes is mostly noise (mean 0.11, standard deviation 0.35), and the generator's ratings
+are driven partly by the true gain. Decide before M7 how much weight the score gets.
 
 ### 6. Group exchange: 3-person cycles
 
@@ -183,8 +192,10 @@ a student who appears in many cycles is decided by order, not optimally.
 
 ## Database (MVP)
 
-SQLite through SQLAlchemy ([backend/models.py](backend/models.py)), with foreign keys and WAL mode on.
-Switching to MySQL or Postgres later only changes `DATABASE_URL`, as long as queries stay standard SQL.
+MySQL 8.4 through SQLAlchemy ([backend/models.py](backend/models.py)), run locally with Docker
+([docker-compose.yml](docker-compose.yml)). The tests also run on SQLite, so queries stay standard SQL.
+MySQL allows no CHECK on a column that cascades on delete, so "not your own prerequisite / teacher"
+is checked in code there.
 
 `Users` (with role: student/admin) · `StudentProfiles` · `UserLanguages` · `Availability` ·
 `Skills` · `SkillPrerequisites` · `SkillsOffered` · `LearningGoals` · `QuestionBank` ·
@@ -215,7 +226,7 @@ python synthetic/replay_credits.py
 Every column and assumption is documented in [synthetic/DATA_CARD.md](synthetic/DATA_CARD.md).
 The replay settles every session with the MVP credit rules ([core/credits.py](core/credits.py)) and
 reports the economy's health. First result: with 3 starter credits, 22% of sessions would be blocked;
-with 6, 4%. The starter value is to be decided before M5.
+with 6, 4%. M5 was built with 3; the value is still to be decided before the pilot.
 
 ## Getting started
 
@@ -225,8 +236,12 @@ Setup, layout and coding conventions are in [CONTRIBUTING.md](CONTRIBUTING.md).
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+docker compose up -d --wait
+flask --app backend import-questions
 python -m pytest
 ```
+
+Questions load as pending: approve them on the Review page. For local testing only, add `--approve`.
 
 Run the app (two terminals, hot reload):
 
@@ -246,7 +261,7 @@ Flask serves everything at http://localhost:5000.
 |---|---|
 | Frontend | React (Vite, React Router) |
 | Backend | Python Flask |
-| Database | SQLite via SQLAlchemy (skill graph as an adjacency table); MySQL or Postgres when it scales |
+| Database | MySQL via SQLAlchemy (skill graph as an adjacency table) |
 | MVP logic | Plain Python in `core/`: skill tree (graphlib), BKT update, rule-based score, cycle finding (NetworkX) |
 | v2 ML | LightGBM, pyBKT, PuLP, PyTorch (optional DKT) |
 | LLM | Quiz generation, study-plan activities; v2: prerequisite extraction |
@@ -280,8 +295,6 @@ Results are reported only after actual testing.
 - **Tutor marketplace**: paid, tiered tutors only make sense at scale, with integrated payments
   and qualification checks; it would also pull learners away from peers on a single campus.
 - **Session intelligence**: Whisper transcription, topic segmentation, misconception detection.
-- **MySQL or Postgres**: once several backend servers must share one database, or the host has no
-  persistent disk. Only `DATABASE_URL` changes.
 - **RAG doubt assistant** over a learner's past session notes, handing off to a peer when unsure.
 
 ## Repository layout
@@ -297,19 +310,22 @@ core/
   credits.py         credit rules (pure logic, shared by the app and the replay)
   skill_tree.py      prerequisite DAG, readiness, missing prerequisites, learning path
   bkt.py             Bayesian Knowledge Tracing and the prerequisite cap
+  teaching.py        learning gain and teacher score
+  matching.py        hard filters, match factors, score and reasons
   test_*.py          hand-worked tests
 backend/
-  __init__.py        Flask app, config, CLI (seed-skills, promote-admin), serves the built frontend
+  __init__.py        Flask app, config, CLI (seed-skills, import-questions, promote-admin), serves the built frontend
   models.py          database schema
   auth.py            sign-up, login, roles
   ledger.py          stored credit ledger, settles sessions with core/credits.py
+  matching.py        ranked teachers and match requests
   sessions.py        booking, confirmation, credits and progress endpoints
   api.py             profile, skills, skill tree
   quizzes.py         question review and placement / pre / post / practice quizzes
   generator.py       LLM quiz generator (Claude)
   test_*.py          API tests
 frontend/
-  src/               React app: login / sign-up, profile, skill tree
+  src/               React app: login / sign-up, profile, skill tree, matches, quizzes, question review, sessions; English / Hindi / Tamil
 tools/build_index.py regenerates index.json
 synthetic/
   skills.json        seed skill graph (prerequisite DAG)
