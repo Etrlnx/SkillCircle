@@ -64,9 +64,11 @@ flask --app backend promote-admin you@college.ac.in
 Environment variables: `SECRET_KEY` (set it outside development, or logins reset on restart),
 `DATABASE_URL`, `ALLOWED_EMAIL_SUFFIXES` (default empty: any domain; e.g. `.ac.in,.edu.in,.edu`).
 
-The quiz generator calls Claude, so the server needs credentials: `ant auth login` or set
-`ANTHROPIC_API_KEY` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)).
-Everything else works without them.
+The quiz generator and the study plan's activity text call Claude, so the server needs credentials:
+`ant auth login` or set `ANTHROPIC_API_KEY`
+([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)). Everything else works
+without them, study plans included (their text is left empty). Tests must never call the API: pass a fake
+client or replace the generator function, as `backend/test_plans.py` does.
 
 ## Conventions
 

@@ -220,6 +220,20 @@ week 11 over 600 students):
   suggestions. Learners can edit the plan. A plain chatbot can't do this because it doesn't know the
   platform's peers or the learner's mastery.
 
+  | Plan rule | MVP value |
+  |---|---|
+  | Steps | Every unmastered skill up to the goal, prerequisites first (one plan per goal skill) |
+  | Hours per step | `expected_hours × (1 − mastery / 0.85)`, rounded up to a half hour |
+  | Finish-by date | Today + (hours up to and including the step ÷ hours per week) weeks |
+  | Unrealistic target date | The last step would finish after it; the plan shows the hours per week needed |
+  | Recommended peer | Best current match for the step's skill; none once the step is mastered |
+  | Stuck on a step (section 3) | Dates are worked out again, that step and its weak prerequisites get new text, and the peer is the best match the learner has not learned it from |
+
+  The plan is rebuilt the next time it is opened after the learner gets stuck; "Regenerate" rebuilds it at
+  any time. **Text the learner has edited is never replaced**; clearing a step's text hands it back to the
+  LLM. Without Claude credentials the plan is still built, with empty activity and revision text. The LLM is
+  sent skill names, planned hours and whether the learner is stuck, nothing that identifies them.
+
 ## v2 release
 
 | Upgrade | What changes | Fixes |
@@ -355,6 +369,7 @@ core/
   teaching.py        learning gain and teacher score
   matching.py        hard filters, match factors, score and reasons
   exchange.py        2- and 3-person cycles, greedy selection
+  plan.py            study plan hours, dates and the target-date check
   test_*.py          hand-worked tests
 backend/
   __init__.py        Flask app, config, CLI (seed-skills, import-questions, form-cycles, promote-admin), serves the built frontend
@@ -366,10 +381,11 @@ backend/
   sessions.py        booking, confirmation, credits and progress endpoints
   api.py             profile, skills, skill tree
   quizzes.py         question review and placement / pre / post / practice quizzes
-  generator.py       LLM quiz generator (Claude)
+  plans.py           study plans: building, editing, regeneration when stuck
+  generator.py       the Claude calls: quiz questions and study plan text
   test_*.py          API tests
 frontend/
-  src/               React app: login / sign-up, profile, skill tree, matches, quizzes, question review, sessions; English / Hindi / Tamil
+  src/               React app: login / sign-up, profile, skill tree, matches, study plan, quizzes, question review, sessions; English / Hindi / Tamil
 tools/build_index.py regenerates index.json
 synthetic/
   skills.json        seed skill graph (prerequisite DAG)
