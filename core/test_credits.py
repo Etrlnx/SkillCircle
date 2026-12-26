@@ -1,5 +1,5 @@
 """Credit rules checked with hand-worked numbers (README "Credits and learning hours")."""
-from core.credits import Ledger, Session, expected_hours, gini, is_stuck, multiplier
+from core.credits import Ledger, Session, expected_hours, gini, is_stuck, multiplier, swap_is_free
 
 
 def completed(day=0, learner=1, teacher=2, hours=1.0, rating=3, learned_here=False):
@@ -120,3 +120,10 @@ def test_swap_sessions_move_no_credits_but_no_shows_still_cost():
     assert ledger.balance[1] == 0 and ledger.balance[2] == 0
     ledger.apply(Session(day=1, learner=1, teacher=2, hours=1, status="no_show_teacher", swap=True))
     assert ledger.balance[2] == -1
+
+
+def test_swap_is_free_until_the_learner_is_four_hours_ahead():
+    assert swap_is_free(received=0, given=0, hours=4)          # 4 ahead: still free
+    assert not swap_is_free(received=4, given=0, hours=0.5)    # 4.5 ahead
+    assert swap_is_free(received=4, given=1.5, hours=1.5)      # taught 1.5 h back: exactly 4 ahead
+    assert not swap_is_free(received=4, given=1.5, hours=2)

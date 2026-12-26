@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, abort, g, jsonify
 
-from core.credits import SPEND_PER_HOUR, expected_hours, is_stuck
+from core.credits import SPEND_PER_HOUR, expected_hours, is_stuck, swap_is_free
 from core.skill_tree import MASTERED
 from core.teaching import MIN_SESSIONS, learning_gain, teaching_score
 
@@ -84,6 +84,23 @@ def active_swap(teacher_id, learner_id, skill_id):
     return row.cycle_id if row else None
 
 
+def swap_hours(learner_id, teacher_id):
+    """Free hours this learner has (received, given back) with this teacher, over all their swaps.
+
+    Booked sessions count as received, so booking many at once can't pass the limit; only sessions both
+    confirmed count as given back.
+    """
+    taken = LearningSession.query.filter(LearningSession.learner_id == learner_id,
+                                         LearningSession.teacher_id == teacher_id,
+                                         LearningSession.cycle_id.is_not(None),
+                                         LearningSession.status != "cancelled")
+    received = sum(s.hours for s in taken
+                   if s.status == "completed" or not (s.learner_confirmed and s.teacher_confirmed))  # not no-shows
+    given = sum(s.hours for s in confirmed_sessions(learner_id=teacher_id, teacher_id=learner_id)
+                if s.cycle_id is not None)
+    return received, given
+
+
 def committed_credits(user_id):
     """Credits promised to booked sessions that have not been charged yet."""
     open_sessions = LearningSession.query.filter(LearningSession.learner_id == user_id,
@@ -96,7 +113,7 @@ def session_json(s):
     return dict(id=s.id, learner_id=s.learner_id, teacher_id=s.teacher_id, skill=s.skill_id,
                 starts_at=s.starts_at.isoformat() + "Z", hours=s.hours, status=s.status,
                 learner_confirmed=s.learner_confirmed, teacher_confirmed=s.teacher_confirmed,
-                settled=is_settled(s.id))
+                swap=s.cycle_id is not None, settled=is_settled(s.id))
 
 
 def locked_session(session_id):
@@ -193,6 +210,9 @@ def book_session():
     if reason:
         abort(409, reason)
     swap = active_swap(teacher_id, uid, skill_id)  # fixed at booking, so cancelling later changes nothing
+    # ponytail: like the credit check, two simultaneous bookings could both pass; lock the learner if it matters
+    if swap and not swap_is_free(*swap_hours(uid, teacher_id), hours):
+        swap = None  # too far ahead: paid like any other session
     if swap is None and balance(uid) - committed_credits(uid) < hours * SPEND_PER_HOUR:
         abort(409, "not enough credits")
 

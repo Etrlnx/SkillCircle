@@ -15,6 +15,7 @@ MULTIPLIER_MIN, MULTIPLIER_MAX = 0.75, 1.5
 SAME_PAIR_FREE_SESSIONS = 3  # the 4th session in the window earns half
 SAME_PAIR_WINDOW_DAYS = 30
 NO_SHOW_PENALTY = 1.0
+SWAP_MAX_GAP_HOURS = 4.0     # in a swap, how far one side's free learning may run ahead of the other's
 NEUTRAL_RATING = 3           # used when a learner leaves no rating
 EXPECTED_HOURS_BASE, EXPECTED_HOURS_PER_DIFFICULTY = 4.0, 16.0
 STUCK_WINDOW = 3             # sessions
@@ -32,6 +33,15 @@ def multiplier(rating, learned_here):
     rating = NEUTRAL_RATING if rating is None else rating
     raw = 0.75 + 0.5 * (rating - 1) / 4 + (LOOP_BONUS if learned_here else 0.0)
     return min(MULTIPLIER_MAX, max(MULTIPLIER_MIN, raw))
+
+
+def swap_is_free(received, given, hours):
+    """Whether a swap session costs nothing: with it, the learner is at most SWAP_MAX_GAP_HOURS ahead.
+
+    received: free hours already booked or taken from this teacher; given: free hours the learner has
+    taught them back. A session that would cross the limit is paid in full.
+    """
+    return received + hours - given <= SWAP_MAX_GAP_HOURS
 
 
 def expected_hours(difficulty):

@@ -15,8 +15,8 @@ const REASONS = {
 const STATUS = { pending: 'Waiting for a reply', accepted: 'Accepted', declined: 'Declined', cancelled: 'Cancelled' }
 const OPEN = ['pending', 'accepted']
 const SWAP = {
-  active: 'Swap: sessions between you cost no credits',
-  on_accept: 'Accepting makes this a swap: neither of you pays credits',
+  active: 'Swap: no credits while neither of you is more than {hours} hours ahead',
+  on_accept: 'Accepting makes this a swap: no credits while neither of you is more than {hours} hours ahead',
 }
 
 export default function Matches() {
@@ -49,8 +49,8 @@ export default function Matches() {
 
   const skill = (id) => data.names[id] ?? id
   // text has {skills}: who can teach whom depends on which side of the match you are on
-  const note = (text, ids = []) => (
-    <><br /><span className="muted">{t(text, { skills: ids.map(skill).join(', ') })}</span></>
+  const note = (text, ids = [], hours) => (
+    <><br /><span className="muted">{t(text, { skills: ids.map(skill).join(', '), hours })}</span></>
   )
   const mutual = (ids, teaching = false) => ids.length > 0 && note(
     teaching ? 'Mutual: they can teach you {skills}' : 'Mutual: they want to learn {skills} from you', ids,
@@ -104,7 +104,7 @@ export default function Matches() {
                     {t(teaching ? '{name} wants to learn {skill} from you' : 'You asked {name} to teach you {skill}',
                       { name: r.name, skill: skill(r.skill) })}
                     <span className="muted"> · {t(STATUS[r.status])}</span>
-                    {r.swap ? note(SWAP[r.swap]) : mutual(r.mutual, teaching)}
+                    {r.swap ? note(SWAP[r.swap], [], r.swap_gap) : mutual(r.mutual, teaching)}
                   </span>
                   <span>
                     {r.status === 'pending' && teaching && (

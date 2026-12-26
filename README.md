@@ -90,7 +90,7 @@ skill-tree topic. Nothing outside the app is tracked.
 | Same-pair limit | From the 4th session in 30 days between the same teacher and learner in the same direction, the multiplier is halved |
 | Credit-eligible sessions | Only sessions with a pre- and post-quiz and hours confirmed by both |
 | No-show | The absent person loses 1 credit; the other is refunded |
-| Exchange cycles | Credit-neutral: each member teaches and learns the same hours |
+| Exchange cycles | Credit-neutral: each member teaches and learns the same hours (two-person swaps allow a 4 h gap, section 4) |
 
 Why these rules: every teaching hour is rewarded (not only learn-then-teach, or students who already
 knew a skill earn nothing); ratings can raise credits only within a cap (friends trading 5-star
@@ -141,8 +141,13 @@ offered as reasons once there is history, and teaching score only if learners im
 **Match types:** one-way (paid with credits) and mutual (both teach; credit-neutral). Two accepted
 requests running both ways form a **swap**: sessions booked while it lasts need no credits and move
 none (no-show penalties still apply), and they still count for hours and teaching scores. Either person
-can end it by cancelling a request; sessions already booked stay free. Hours are not balanced: one side
-may take more than it gives.
+can end it by cancelling a request; sessions already booked stay free.
+
+A swap session is free only while the learner stays at most **4 hours ahead** of what they have taught
+back to that person; a session that would cross the limit is paid with credits like any other. Booked
+sessions count as received, but only sessions both confirmed count as taught back. This limits the
+imbalance, it does not make time equal; stronger fairness rules are left for later (v2 exchange
+clearing).
 
 **Synthetic check** ([synthetic/evaluate_matching.py](synthetic/evaluate_matching.py), 511 searches in
 weeks 11-12, seed 42), expected values under the generator's own booking and learning formulas:

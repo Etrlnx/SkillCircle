@@ -6,6 +6,7 @@ under it move no credits.
 """
 from flask import Blueprint, abort, g, jsonify
 
+from core.credits import SWAP_MAX_GAP_HOURS
 from core.matching import (availability_overlap, eligible, goal_fit, is_beginner, level_fit, match_score,
                            reliability, teaching_factor, top_reasons)
 
@@ -141,7 +142,7 @@ def request_json(r):
     other = r.teacher_id if r.learner_id == g.user.id else r.learner_id
     # mutual: what the teacher wants that the learner could teach back, whoever is looking
     return dict(id=r.id, learner_id=r.learner_id, teacher_id=r.teacher_id, skill=r.skill_id, status=r.status,
-                name=name_of(other), swap=swap_state(r),
+                name=name_of(other), swap=swap_state(r), swap_gap=SWAP_MAX_GAP_HOURS,
                 mutual=mutual_skills(r.learner_id, r.teacher_id) if r.status in OPEN else [])
 
 

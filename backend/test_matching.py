@@ -130,6 +130,24 @@ def test_requests_both_ways_make_a_swap_that_moves_no_credits(app):
     assert r.status_code == 409 and "credits" in r.json["error"]
 
 
+def test_swap_sessions_are_paid_once_one_side_is_four_hours_ahead(app):
+    asha, a = person(app, "asha", teaches=["sql"], wants=["pandas"])
+    ben, b = person(app, "ben", teaches=["pandas"], wants=["sql"])
+    accept(asha, ben, b, "pandas")
+    assert accept(ben, asha, a, "sql")["swap"] == "active"
+
+    assert book(asha, b, hours=4.0).json["swap"] is True            # 4 ahead: free
+    assert book(asha, b, hours=1.0).json["swap"] is False           # 5 ahead: paid from her 3 credits
+
+    r = ben.post("/api/sessions", json=dict(teacher_id=a, skill="sql", hours=2.0, starts_at="2099-01-01T10:00:00"))
+    assert r.json["swap"] is True                                   # his own side has its own room
+    assert book(asha, b, hours=1.0).json["swap"] is False           # booked isn't taught: nothing given back yet
+    start(app, r.json["id"])
+    confirm(asha, r.json["id"])
+    confirm(ben, r.json["id"])
+    assert book(asha, b, hours=2.0).json["swap"] is True            # 4 + 2 - 2 = 4 ahead
+
+
 def test_teacher_sees_no_mutual_label_when_the_learner_teaches_nothing(app):
     learner, _ = person(app, "lee", wants=["pandas"])
     teacher, b = person(app, "tia", teaches=["pandas"])
