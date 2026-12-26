@@ -54,6 +54,7 @@ cd frontend; npm run dev                 # UI on :5173, forwards /api to :5000
 Useful commands:
 
 ```powershell
+flask --app backend form-cycles          # propose exchange cycles (M8)
 flask --app backend seed-skills          # reload synthetic/skills.json after editing it
 flask --app backend import-questions     # load synthetic/questions.json as pending questions
 flask --app backend import-questions --approve   # testing only: skip the review

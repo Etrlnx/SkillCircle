@@ -4,8 +4,8 @@ import { api } from '../api.js'
 import { useAuth } from '../App.jsx'
 import { LANGUAGES, useT } from '../i18n.js'
 
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-const SLOTS = ['Morning', 'Afternoon', 'Evening']
+export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+export const SLOTS = ['Morning', 'Afternoon', 'Evening']
 const TARGETS = { 3: 'Comfortable', 4: 'Confident', 5: 'Expert' }
 
 // One list of skill rows (to teach or to learn), each a skill plus a level.

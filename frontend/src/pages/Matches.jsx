@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api.js'
 import { useAuth } from '../App.jsx'
-import { useT } from '../i18n.js'
+import { LangContext, LOCALES, useT } from '../i18n.js'
+import { DAYS, SLOTS } from './Profile.jsx'
 
-// Ranked teachers for each learning goal (M7), and the match requests sent and received.
+// Swap cycles (M8), ranked teachers for each learning goal (M7), and the match requests sent and received.
 const REASONS = {
   teaching: 'their learners improve',
   level_fit: 'a step ahead of you',
@@ -21,14 +22,15 @@ const SWAP = {
 
 export default function Matches() {
   const t = useT()
+  const locale = LOCALES[useContext(LangContext)]
   const { user } = useAuth()
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
 
   const load = useCallback(
-    () => Promise.all([api('/matches'), api('/match-requests'), api('/skills')])
-      .then(([goals, requests, skills]) => setData({
-        goals, requests, names: Object.fromEntries(skills.map((s) => [s.id, s.name])),
+    () => Promise.all([api('/matches'), api('/match-requests'), api('/cycles'), api('/skills')])
+      .then(([goals, requests, cycles, skills]) => setData({
+        goals, requests, cycles, names: Object.fromEntries(skills.map((s) => [s.id, s.name])),
       }))
       .catch((err) => setError(err.message)),
     [],
@@ -59,10 +61,55 @@ export default function Matches() {
     (r) => r.learner_id === user.id && r.teacher_id === teacher && r.skill === id && OPEN.includes(r.status),
   )
 
+  // one line per teaching pair, worded for the reader, with their shared free times
+  const step = (s) => {
+    const mine = s.teacher_id === user.id ? 'You teach {name} {skill}'
+      : s.learner_id === user.id ? '{name} teaches you {skill}' : '{name} teaches {learner} {skill}'
+    const times = s.times.map((x) => x.split('-')).map(([d, slot]) => `${t(DAYS[d])} ${t(SLOTS[slot])}`)
+    return t(mine, { name: s.teacher_id === user.id ? s.learner : s.teacher, learner: s.learner, skill: skill(s.skill) })
+      + (times.length ? ` · ${t('free together: {times}', { times: times.join(', ') })}` : '')
+  }
+
   return (
     <section className="card">
       <h1>{t('Matches')}</h1>
       {error && <p className="error">{t(error)}</p>}
+      {data.cycles.length > 0 && (
+        <>
+          <h2>{t('Swaps')}</h2>
+          <ul className="list">
+            {data.cycles.map((c) => {
+              const answer = (action) => () => send(`/cycles/${c.id}/${action}`)
+              const proposed = c.status === 'proposed'
+              return (
+                <li key={c.id} className="row">
+                  <span>
+                    <strong>
+                      {proposed
+                        ? t('Proposed: everyone must accept by {time}',
+                          { time: new Date(c.expires_at).toLocaleString(locale) })
+                        : t('Active: no credits while nobody is more than {hours} hours ahead of what they have taught',
+                          { hours: c.swap_gap })}
+                    </strong>
+                    {c.steps.map((s) => (
+                      <span key={s.teacher_id}>
+                        <br />{step(s)}
+                        {proposed && s.accepted && <span className="muted"> · {t('Accepted')}</span>}
+                      </span>
+                    ))}
+                  </span>
+                  <span>
+                    {proposed && !c.accepted && <><button onClick={answer('accept')}>{t('Accept')}</button>{' '}</>}
+                    <button className="secondary" onClick={answer('leave')}>
+                      {t(proposed && !c.accepted ? 'Decline' : 'Leave')}
+                    </button>
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      )}
       {data.goals.length === 0 && (
         <p>{t('Add a skill you want to learn to see matches.')} <Link to="/profile">{t('Profile')}</Link></p>
       )}

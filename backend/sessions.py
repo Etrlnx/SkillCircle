@@ -85,10 +85,11 @@ def active_swap(teacher_id, learner_id, skill_id):
 
 
 def swap_hours(learner_id, teacher_id):
-    """Free hours this learner has (received, given back) with this teacher, over all their swaps.
+    """Free hours this learner has (received from this teacher, given back), over all their swaps.
 
-    Booked sessions count as received, so booking many at once can't pass the limit; only sessions both
-    confirmed count as given back.
+    Given back is what the learner taught in the cycles where this teacher teaches them: to the teacher in a
+    two-person swap, to the third member in a three-person cycle. Booked sessions count as received, so
+    booking many at once can't pass the limit; only sessions both confirmed count as given back.
     """
     taken = LearningSession.query.filter(LearningSession.learner_id == learner_id,
                                          LearningSession.teacher_id == teacher_id,
@@ -96,8 +97,10 @@ def swap_hours(learner_id, teacher_id):
                                          LearningSession.status != "cancelled")
     received = sum(s.hours for s in taken
                    if s.status == "completed" or not (s.learner_confirmed and s.teacher_confirmed))  # not no-shows
-    given = sum(s.hours for s in confirmed_sessions(learner_id=teacher_id, teacher_id=learner_id)
-                if s.cycle_id is not None)
+    cycles = db.session.query(ExchangeCycleMember.cycle_id).filter_by(user_id=teacher_id,
+                                                                     teaches_user_id=learner_id)
+    given = sum(s.hours for s in confirmed_sessions(teacher_id=learner_id)
+                .filter(LearningSession.cycle_id.in_(cycles)))
     return received, given
 
 
