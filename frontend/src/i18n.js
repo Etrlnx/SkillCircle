@@ -111,6 +111,16 @@ const STRINGS = {
   ],
   'No sessions yet.': ['अभी कोई सत्र नहीं है।', 'இன்னும் அமர்வுகள் இல்லை.'],
   '{hours} h': ['{hours} घंटे', '{hours} மணி'],
+  'Your teaching scores': ['आपके शिक्षण स्कोर', 'உங்கள் கற்பித்தல் மதிப்பெண்கள்'],
+  'The average rise from pre-quiz to post-quiz score in your sessions.': [
+    'आपके सत्रों में प्री-क्विज़ से पोस्ट-क्विज़ स्कोर में औसत बढ़त।',
+    'உங்கள் அமர்வுகளில் முன்-வினாடி வினாவிலிருந்து பின்-வினாடி வினாவுக்கு மதிப்பெண்ணின் சராசரி உயர்வு.',
+  ],
+  '{gain} points over {count} sessions': ['{count} सत्रों में {gain} अंक', '{count} அமர்வுகளில் {gain} புள்ளிகள்'],
+  'Not scored yet: {count} of {needed} sessions': [
+    'अभी स्कोर नहीं: {needed} में से {count} सत्र',
+    'இன்னும் மதிப்பெண் இல்லை: {needed} அமர்வுகளில் {count}',
+  ],
   'Pre-quiz': ['प्री-क्विज़', 'முன்-வினாடி வினா'],
   'Post-quiz': ['पोस्ट-क्विज़', 'பின்-வினாடி வினா'],
 

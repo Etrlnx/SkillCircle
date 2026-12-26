@@ -137,3 +137,24 @@ def test_stuck_learner_is_locked_until_the_weak_prerequisite_is_passed(app):
         db.session.add(Mastery(user_id=a, skill_id="python_basics", p_known=0.9))
         db.session.commit()
     assert book(learner, b).status_code == 201
+
+
+def test_teaching_score_is_the_average_gain_after_three_sessions(app):
+    learner, teacher, a, b = people(app)
+    for n, (pre_right, post_right) in enumerate([(1, 3), (0, 2), (2, 2), (4, 4)]):   # gains of 4 questions
+        sid = book(learner, b, hours=0.5).json["id"]
+        start(app, sid)
+        with app.app_context():
+            q = Question(skill_id="pandas", difficulty="easy", prompt=f"{n}?", options=["a", "b"], answer_index=0)
+            db.session.add(q)
+            db.session.flush()
+            db.session.add_all(QuizAttempt(user_id=a, skill_id="pandas", question_id=q.id, session_id=sid,
+                                           kind=kind, correct=i < right)
+                               for kind, right in (("pre", pre_right), ("post", post_right)) for i in range(4))
+            db.session.commit()
+        confirm(learner, sid)
+        assert confirm(teacher, sid).json["result"] == "settled"
+        topic = teacher.get("/api/teaching-scores").json["topics"][0]
+        assert topic["sessions"] == n + 1 and topic["scored"] == (n >= 2)
+        assert topic["score"] == [0.5, 0.5, 1 / 3, 0.25][n]                          # 0.5, 0.5, 0, 0
+    assert learner.get("/api/teaching-scores").json["topics"] == []                  # only your own teaching

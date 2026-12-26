@@ -4,7 +4,11 @@ import { api } from '../api.js'
 import { useAuth } from '../App.jsx'
 import { LangContext, LOCALES, useT } from '../i18n.js'
 
-// The learner's sessions, with the quiz that is open now. Booking and confirming screens are still to come.
+// The learner's sessions, with the quiz that is open now, and your scores as a teacher.
+// Booking and confirming screens are still to come.
+// a gain of 0.25 is 25 percentage points
+const points = (gain) => (gain > 0 ? '+' : '') + Math.round(gain * 100)
+
 export default function Sessions() {
   const t = useT()
   const locale = LOCALES[useContext(LangContext)]
@@ -13,9 +17,10 @@ export default function Sessions() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    Promise.all([api('/sessions'), api('/skills')])
-      .then(([sessions, skills]) => setData({
+    Promise.all([api('/sessions'), api('/skills'), api('/teaching-scores')])
+      .then(([sessions, skills, teaching]) => setData({
         sessions: sessions.filter((s) => s.learner_id === user.id),
+        teaching,
         names: Object.fromEntries(skills.map((s) => [s.id, s.name])),
       }))
       .catch((err) => setError(err.message))
@@ -45,6 +50,24 @@ export default function Sessions() {
           )
         })}
       </ul>
+      {data.teaching.topics.length > 0 && (
+        <>
+          <h2>{t('Your teaching scores')}</h2>
+          <p className="muted">{t('The average rise from pre-quiz to post-quiz score in your sessions.')}</p>
+          <ul className="list">
+            {data.teaching.topics.map((x) => (
+              <li key={x.skill} className="row">
+                <span>{data.names[x.skill] ?? x.skill}</span>
+                <span>
+                  {x.scored
+                    ? t('{gain} points over {count} sessions', { gain: points(x.score), count: x.sessions })
+                    : t('Not scored yet: {count} of {needed} sessions', { count: x.sessions, needed: data.teaching.min_sessions })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   )
 }

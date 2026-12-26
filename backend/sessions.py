@@ -1,4 +1,4 @@
-"""Credits, learning hours and session confirmation endpoints (M5).
+"""Credits, learning hours, session confirmation (M5) and teacher scores (M6).
 
 Booking here is the minimum the M5 rules need. Availability, mode and location belong to M10,
 and choosing a teacher through matching belongs to M7.
@@ -9,11 +9,12 @@ from flask import Blueprint, abort, g, jsonify
 
 from core.credits import SPEND_PER_HOUR, expected_hours, is_stuck
 from core.skill_tree import MASTERED
+from core.teaching import MIN_SESSIONS, learning_gain, teaching_score
 
 from .api import int_in, load_skills, mastery_of
 from .auth import admin_required, json_body, login_required
-from .ledger import balance, has_quizzes, is_settled, settle
-from .models import CreditEntry, LearningSession, Review, SessionMastery, Skill, SkillOffered, db
+from .ledger import balance, has_quizzes, is_settled, paid_sessions, settle
+from .models import CreditEntry, LearningSession, QuizAttempt, Review, SessionMastery, Skill, SkillOffered, db
 
 bp = Blueprint("sessions", __name__, url_prefix="/api")
 
@@ -46,6 +47,20 @@ def topic_state(user_id, skill_id, tree, mastery):
     return dict(skill=skill_id, hours_learned=hours, expected_hours=expected_hours(skill.difficulty),
                 hours_taught=sum(s.hours for s in confirmed_sessions(teacher_id=user_id, skill_id=skill_id)),
                 graduated=graduated, stuck=stuck, weak_prerequisites=weak)
+
+
+def session_gain(s):
+    """Learning gain in one session, from the learner's pre- and post-quiz."""
+    correct = {"pre": [], "post": []}
+    for a in QuizAttempt.query.filter_by(session_id=s.id, user_id=s.learner_id):
+        correct[a.kind].append(a.correct)
+    return learning_gain(correct["pre"], correct["post"])
+
+
+def teaching_record(teacher_id, skill_id):
+    """A teacher's score in one topic, over the sessions that were agreed, quizzed and settled."""
+    gains = [session_gain(s) for s in paid_sessions(teacher_id=teacher_id, skill_id=skill_id)]
+    return dict(skill=skill_id, sessions=len(gains), score=teaching_score(gains), scored=len(gains) >= MIN_SESSIONS)
 
 
 def booking_block(learner_id, skill_id):
@@ -118,6 +133,16 @@ def progress():
     mastery, tree = mastery_of(uid), load_skills()[1]
     topics |= {k for k, p in mastery.items() if p >= MASTERED}
     return jsonify([topic_state(uid, t, tree, mastery) for t in sorted(topics)])
+
+
+@bp.get("/teaching-scores")
+@login_required
+def teaching_scores():
+    """The user's own score in each topic they offer to teach or have taught."""
+    uid = g.user.id
+    topics = {o.skill_id for o in SkillOffered.query.filter_by(user_id=uid)}
+    topics |= {s.skill_id for s in paid_sessions(teacher_id=uid)}
+    return jsonify(min_sessions=MIN_SESSIONS, topics=[teaching_record(uid, t) for t in sorted(topics)])
 
 
 @bp.get("/sessions")
