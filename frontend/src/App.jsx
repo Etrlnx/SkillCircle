@@ -113,7 +113,7 @@ export default function App() {
           <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
           <Route path="/skills" element={<RequireAuth><SkillTree /></RequireAuth>} />
           <Route path="/matches" element={<RequireAuth><Matches /></RequireAuth>} />
-          <Route path="/sessions"element={<RequireAuth><Sessions /></RequireAuth>} />
+          <Route path="/sessions" element={<RequireAuth><Sessions /></RequireAuth>} />
           <Route path="/quiz/:kind" element={<RequireAuth><Quiz key={location.key} /></RequireAuth>} />
           <Route path="/review" element={user?.role === 'admin' ? <Review /> : <Navigate to="/skills" replace />} />
           <Route path="*" element={<Navigate to={user ? '/skills' : '/login'} replace />} />

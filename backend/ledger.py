@@ -58,7 +58,8 @@ def settle(s):
     earned = (db.session.query(CreditEntry.amount, LearningSession.starts_at)
               .join(LearningSession, CreditEntry.session_id == LearningSession.id)
               .filter(CreditEntry.user_id == s.teacher_id, CreditEntry.reason == "teach"))
-    pair = paid_sessions(teacher_id=s.teacher_id, learner_id=s.learner_id)
+    # swap sessions move no credits, so they don't count toward the same-pair limit
+    pair = paid_sessions(teacher_id=s.teacher_id, learner_id=s.learner_id, cycle_id=None)
     ledger = Ledger()
     ledger.restore(
         {s.learner_id: balance(s.learner_id), s.teacher_id: balance(s.teacher_id)},
@@ -70,7 +71,7 @@ def settle(s):
     outcome = ledger.apply(Session(
         day=day, learner=s.learner_id, teacher=s.teacher_id, hours=s.hours, status=s.status,
         confirmed=s.learner_confirmed and s.teacher_confirmed, has_quizzes=has_quizzes(s),
-        rating=review.rating if review else None, learned_here=taught_before))
+        rating=review.rating if review else None, learned_here=taught_before, swap=s.cycle_id is not None))
     for e in ledger.entries:
         db.session.add(CreditEntry(user_id=e["student"], amount=e["amount"], reason=e["reason"],
                                    session_id=s.id))

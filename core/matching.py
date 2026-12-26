@@ -1,8 +1,7 @@
 """Matching rules (M7, README "Matching (rule-based)"): hard filters, factors, score and reasons.
 
-Pure logic. The teaching-score factor waits for M6: a factor left out of the dict is dropped and
-the other weights are rescaled, so the score stays 0-100. To add it, pass factors["teaching"]
-and give it a WEIGHTS entry.
+Pure logic. A factor left out of the dict is dropped and the other weights are rescaled, so the
+score stays 0-100 (the synthetic evaluation uses this to measure what the teaching score adds).
 """
 from core.credits import expected_hours
 from core.skill_tree import MASTERED
@@ -11,8 +10,10 @@ MIN_GAP = 0.2            # the teacher must be at least this far ahead of the le
 TARGET_GAP = 0.3         # "one step ahead" scores highest
 BEGINNER_SHARE = 0.3     # a learner is a beginner under this share of the topic's expected hours
 TARGET_MASTERY = {3: 0.6, 4: 0.75, 5: 0.9}  # goal target level -> mastery
+NO_HISTORY_TEACHING = 0.5  # teaching factor before there is a score: the same as a gain of zero
 # factor: (beginner weight, continuing weight)
-WEIGHTS = {"level_fit": (20, 30), "reliability": (15, 15), "availability": (15, 15), "goal_fit": (10, 15)}
+WEIGHTS = {"teaching": (30, 15), "level_fit": (20, 30), "reliability": (15, 15),
+           "availability": (15, 15), "goal_fit": (10, 15)}
 
 
 def eligible(teacher_mastery, learner_mastery, teacher_languages, learner_languages):
@@ -25,6 +26,14 @@ def eligible(teacher_mastery, learner_mastery, teacher_languages, learner_langua
 def is_beginner(hours, difficulty):
     """Whether the learner's hours in a topic are under 30% of its expected hours."""
     return hours < BEGINNER_SHARE * expected_hours(difficulty)
+
+
+def teaching_factor(gain, scored):
+    """Average learning gain (-1 to 1) moved onto 0-1; NO_HISTORY_TEACHING until the teacher is scored.
+
+    core/teaching.py reports 0.5 for an unscored teacher, which as a gain would beat nearly everyone.
+    """
+    return (gain + 1) / 2 if scored else NO_HISTORY_TEACHING
 
 
 def level_fit(teacher_mastery, learner_mastery):

@@ -49,6 +49,17 @@ def sigmoid(x):
     return 1 / (1 + np.exp(-x))
 
 
+def booking_utility(teacher_mastery, quality, overlap, readiness, same_branch, same_pref, no_common):
+    """How much a learner wants to book a teacher, before noise (evaluate_matching.py reuses it)."""
+    return (2.0 * teacher_mastery + 1.5 * quality + 1.0 * overlap + 0.8 * readiness + 0.3 * same_branch
+            + 0.3 * same_pref - 3.0 * no_common)
+
+
+def true_gain(quality, teacher_mastery, readiness, learner_mastery):
+    """Mastery a learner gains in one session, before noise."""
+    return quality * teacher_mastery * readiness * (1 - learner_mastery) * 0.6
+
+
 def load_skills():
     skills = json.loads((HERE / "skills.json").read_text())
     seen = set()
@@ -153,7 +164,10 @@ def simulate(n, weeks, seed):
     interactions, sessions = [], []
     unserved = 0
     req_id = 0
+    test_week = round(weeks * 5 / 6) + 1  # first week of the test split (add_split)
     for week in range(1, weeks + 1):
+        if week == test_week:
+            M_test = M.copy()
         listed = {}
         for (t, k), row in teaches.items():
             if row["listed_week"] <= week and joined[t] <= week:
@@ -179,9 +193,9 @@ def simulate(n, weeks, seed):
             # a teacher with no common language is useless; a shared preferred language is a plus
             no_common = np.array([not (languages[l] & languages[t]) for t in shown])
             same_pref = preferred[shown] == preferred[l]
-            utility = (2.0 * M[shown, k] + 1.5 * teaching_quality[shown] + 1.0 * overlap
-                       + 0.8 * readiness + 0.3 * (branch[shown] == branch[l]) + 0.3 * same_pref
-                       - 3.0 * no_common + rng.normal(0, 0.3, len(shown)))
+            utility = (booking_utility(M[shown, k], teaching_quality[shown], overlap, readiness,
+                                       branch[shown] == branch[l], same_pref, no_common)
+                       + rng.normal(0, 0.3, len(shown)))
             bias = 1 / np.log2(np.arange(len(shown)) + 2)
             weight = np.append(np.exp(1.5 * utility) * bias, np.exp(1.5 * NO_BOOK_UTILITY))
             choice = rng.choice(len(weight), p=weight / weight.sum())
@@ -204,7 +218,7 @@ def simulate(n, weeks, seed):
                            pre_score=None, post_score=None, rating=None)
                 if completed:
                     row["pre_score"] = quiz(l, k, 3, week, "pre")
-                    gain = max(0.0, teaching_quality[t] * M[t, k] * readiness * (1 - M[l, k]) * 0.6 + rng.normal(0, 0.03))
+                    gain = max(0.0, true_gain(teaching_quality[t], M[t, k], readiness, M[l, k]) + rng.normal(0, 0.03))
                     M[l, k] = min(1.0, M[l, k] + gain)
                     M[t, k] = min(1.0, M[t, k] + 0.02)  # teaching reinforces the teacher too
                     row["post_score"] = quiz(l, k, 5, week, "post")
@@ -236,7 +250,8 @@ def simulate(n, weeks, seed):
     truth = {
         "student_latent": pd.DataFrame(dict(student=range(n), ability=ability, teaching_quality=teaching_quality,
                                             reliability=reliability, likeability=likeability, overclaim=overclaim)),
-        "mastery": pd.DataFrame([dict(student=s, skill=skills[k]["id"], initial=M0[s, k], final=M[s, k])
+        "mastery": pd.DataFrame([dict(student=s, skill=skills[k]["id"], initial=M0[s, k], at_test=M_test[s, k],
+                                      final=M[s, k])
                                  for s in range(n) for k in range(K)]),
         "skill_params": pd.DataFrame(dict(skill=[s["id"] for s in skills], guess=guess, slip=slip)),
     }

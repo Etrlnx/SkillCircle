@@ -62,6 +62,7 @@ class Session:
     has_quizzes: bool = False   # pre- and post-quiz were taken
     rating: int | None = None
     learned_here: bool = False  # teacher learned this skill on SkillCircle
+    swap: bool = False          # part of a mutual match (both teach): no credits change hands
 
 
 @dataclass
@@ -111,6 +112,9 @@ class Ledger:
             return "penalised"  # the learner was never charged, so the refund is implicit
         if not (s.confirmed and s.has_quizzes):
             return "not_eligible"
+        if s.swap:  # a zero entry still marks it settled; teaching scores count those
+            self._post(s.day, s.learner, 0.0, "learn")
+            return "settled"
         if not self.can_afford(s.learner, s.hours):
             return "blocked"
 

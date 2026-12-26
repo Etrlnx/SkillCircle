@@ -111,3 +111,12 @@ def test_restored_ledger_continues_the_rules():
     ledger.restore({1: 10, 2: 0}, {(2, 0): 9.0}, {(2, 1): [0, 1, 2]})
     assert ledger.apply(completed(day=3, hours=2.0)) == "settled"
     assert ledger.balance[2] == 1.0      # 2 h x 1.0 halved = 1, which just fits under the weekly cap
+
+
+def test_swap_sessions_move_no_credits_but_no_shows_still_cost():
+    ledger = Ledger()
+    s = Session(day=0, learner=1, teacher=2, hours=2, status="completed", confirmed=True, has_quizzes=True, swap=True)
+    assert ledger.apply(s) == "settled"               # the learner has no credits and doesn't need any
+    assert ledger.balance[1] == 0 and ledger.balance[2] == 0
+    ledger.apply(Session(day=1, learner=1, teacher=2, hours=1, status="no_show_teacher", swap=True))
+    assert ledger.balance[2] == -1

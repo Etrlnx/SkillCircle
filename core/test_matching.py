@@ -1,6 +1,6 @@
 """Matching rules with hand-worked numbers, so the score can be checked on paper."""
 from core.matching import (availability_overlap, eligible, goal_fit, is_beginner, level_fit, match_score,
-                           reliability, top_reasons)
+                           reliability, teaching_factor, top_reasons)
 
 
 def close(a, b):
@@ -31,6 +31,16 @@ def test_beginner_is_under_30_percent_of_expected_hours():
     # difficulty 0.4: expected 4 + 16 x 0.4 = 10.4 h, 30% = 3.12 h
     assert is_beginner(3.0, 0.4)
     assert not is_beginner(3.5, 0.4)
+
+
+def test_teaching_factor_and_weights():
+    assert close(teaching_factor(0.2, True), 0.6) and teaching_factor(-1, True) == 0.0
+    assert teaching_factor(0.5, False) == 0.5                     # 0.5 is only core/teaching.py's placeholder
+    factors = dict(teaching=0.6, level_fit=2 / 3, reliability=0.75, availability=0.5, goal_fit=1.0)
+    # beginner: (30 x .6 + 42.083) / 90; continuing: (15 x .6 + 53.75) / 90
+    assert close(match_score(factors, beginner=True), 66.76)
+    assert close(match_score(factors, beginner=False), 69.72)
+    assert top_reasons(factors, beginner=True) == ["teaching", "level_fit"]        # 18, 13.33
 
 
 def test_score_and_reasons():

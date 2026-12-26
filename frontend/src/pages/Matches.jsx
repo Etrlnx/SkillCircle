@@ -6,6 +6,7 @@ import { useT } from '../i18n.js'
 
 // Ranked teachers for each learning goal (M7), and the match requests sent and received.
 const REASONS = {
+  teaching: 'their learners improve',
   level_fit: 'a step ahead of you',
   reliability: 'turns up to sessions',
   availability: 'free when you are',
@@ -13,6 +14,10 @@ const REASONS = {
 }
 const STATUS = { pending: 'Waiting for a reply', accepted: 'Accepted', declined: 'Declined', cancelled: 'Cancelled' }
 const OPEN = ['pending', 'accepted']
+const SWAP = {
+  active: 'Swap: sessions between you cost no credits',
+  on_accept: 'Accepting makes this a swap: neither of you pays credits',
+}
 
 export default function Matches() {
   const t = useT()
@@ -43,8 +48,12 @@ export default function Matches() {
   if (!data) return error ? <p className="error">{t(error)}</p> : <p>{t('Loading…')}</p>
 
   const skill = (id) => data.names[id] ?? id
-  const mutual = (ids) => ids.length > 0 && (
-    <><br /><span className="muted">{t('Mutual: they want to learn {skills} from you', { skills: ids.map(skill).join(', ') })}</span></>
+  // text has {skills}: who can teach whom depends on which side of the match you are on
+  const note = (text, ids = []) => (
+    <><br /><span className="muted">{t(text, { skills: ids.map(skill).join(', ') })}</span></>
+  )
+  const mutual = (ids, teaching = false) => ids.length > 0 && note(
+    teaching ? 'Mutual: they can teach you {skills}' : 'Mutual: they want to learn {skills} from you', ids,
   )
   const asked = (teacher, id) => data.requests.find(
     (r) => r.learner_id === user.id && r.teacher_id === teacher && r.skill === id && OPEN.includes(r.status),
@@ -94,7 +103,8 @@ export default function Matches() {
                   <span>
                     {t(teaching ? '{name} wants to learn {skill} from you' : 'You asked {name} to teach you {skill}',
                       { name: r.name, skill: skill(r.skill) })}
-                    <span className="muted"> · {t(STATUS[r.status])}</span>{mutual(r.mutual)}
+                    <span className="muted"> · {t(STATUS[r.status])}</span>
+                    {r.swap ? note(SWAP[r.swap]) : mutual(r.mutual, teaching)}
                   </span>
                   <span>
                     {r.status === 'pending' && teaching && (

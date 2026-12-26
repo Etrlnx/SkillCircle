@@ -1,18 +1,19 @@
 """Matching endpoints (M7): ranked teachers for each learning goal, and match requests.
 
 The rules are in core/matching.py. A request only records that two people agreed: booking it is
-M10, and credit-neutral settlement of mutual matches is still to come.
+M10. Accepted requests running both ways form a swap (a two-person ExchangeCycle): sessions booked
+under it move no credits.
 """
 from flask import Blueprint, abort, g, jsonify
 
 from core.matching import (availability_overlap, eligible, goal_fit, is_beginner, level_fit, match_score,
-                           reliability, top_reasons)
+                           reliability, teaching_factor, top_reasons)
 
 from .api import mastery_of
 from .auth import json_body, login_required
-from .models import (Availability, LearningGoal, LearningSession, MatchRequest, Skill, SkillOffered,
-                     StudentProfile, UserLanguage, db)
-from .sessions import OUTCOMES, booking_block, confirmed_sessions
+from .models import (Availability, ExchangeCycle, ExchangeCycleMember, LearningGoal, LearningSession,
+                     MatchRequest, Skill, SkillOffered, StudentProfile, UserLanguage, db, now)
+from .sessions import OUTCOMES, active_swap, booking_block, confirmed_sessions, teaching_record
 
 bp = Blueprint("matching", __name__, url_prefix="/api")
 
@@ -68,11 +69,14 @@ def ranked_teachers(learner_id, goal):
             continue
         teacher_mastery = mastery_of(uid)[skill_id]
         attendance, taught = reliability_of(uid)
-        factors = dict(level_fit=level_fit(teacher_mastery, learner_mastery), reliability=attendance,
+        record = teaching_record(uid, skill_id)
+        factors = dict(teaching=teaching_factor(record["score"], record["scored"]),
+                       level_fit=level_fit(teacher_mastery, learner_mastery), reliability=attendance,
                        availability=availability_overlap(learner_slots, slots_of(uid)),
                        goal_fit=goal_fit(teacher_mastery, goal.target_level))
-        # with no sessions yet, attendance still scores but is not offered as a reason
-        shown = {k: v for k, v in factors.items() if taught or k != "reliability"}
+        # a factor with no history behind it (or learners who didn't improve) still scores, but is no reason
+        unproven = {"reliability": not taught, "teaching": not (record["scored"] and record["score"] > 0)}
+        shown = {k: v for k, v in factors.items() if not unproven.get(k)}
         # factor values stay on the server: they would reveal the teacher's mastery
         teachers.append(dict(teacher_id=uid, name=name_of(uid), score=round(match_score(factors, beginner)),
                              reasons=top_reasons(shown, beginner), mutual=mutual_skills(learner_id, uid)))
@@ -91,16 +95,54 @@ def matches():
     return jsonify(result)
 
 
-def request_json(r):
-    other = r.teacher_id if r.learner_id == g.user.id else r.learner_id
-    return dict(id=r.id, learner_id=r.learner_id, teacher_id=r.teacher_id, skill=r.skill_id, status=r.status,
-                name=name_of(other), mutual=mutual_skills(g.user.id, other) if r.status in OPEN else [])
+def still_matches(teacher_id, learner_id, skill_id):
+    return bool(db.session.get(LearningGoal, (learner_id, skill_id)) and fits(teacher_id, learner_id, skill_id)
+                and not booking_block(learner_id, skill_id))
 
 
 def check_still_matches(teacher_id, learner_id, skill_id):
-    reason = booking_block(learner_id, skill_id)
-    if reason or not db.session.get(LearningGoal, (learner_id, skill_id)) or not fits(teacher_id, learner_id, skill_id):
+    if not still_matches(teacher_id, learner_id, skill_id):
         abort(409, "this is no longer a match")
+
+
+def swap_partner(r):
+    """An accepted request running the other way that still matches: with r, the two make a swap."""
+    back = MatchRequest.query.filter_by(learner_id=r.teacher_id, teacher_id=r.learner_id, status="accepted")
+    return next((x for x in back if still_matches(x.teacher_id, x.learner_id, x.skill_id)), None)
+
+
+def form_swap(r):
+    """Record a swap if accepting r made the two requests run both ways."""
+    back = swap_partner(r)
+    if back is None:
+        return
+    # ponytail: two people accepting each other in the same instant could miss this; re-accepting fixes it
+    cycle = ExchangeCycle(status="active", expires_at=now())
+    db.session.add(cycle)
+    db.session.flush()
+    db.session.add_all(ExchangeCycleMember(cycle_id=cycle.id, user_id=x.teacher_id, teaches_user_id=x.learner_id,
+                                           skill_id=x.skill_id, accepted=True) for x in (r, back))
+
+
+def dissolve_swaps(r):
+    """End the swaps a cancelled request belonged to. Sessions already booked under them stay free."""
+    while cycle_id := active_swap(r.teacher_id, r.learner_id, r.skill_id):
+        db.session.get(ExchangeCycle, cycle_id).status = "dissolved"
+
+
+def swap_state(r):
+    """"active": sessions cost no credits. "on_accept": accepting this request would make it so."""
+    if r.status == "accepted" and active_swap(r.teacher_id, r.learner_id, r.skill_id):
+        return "active"
+    return "on_accept" if r.status == "pending" and swap_partner(r) else None
+
+
+def request_json(r):
+    other = r.teacher_id if r.learner_id == g.user.id else r.learner_id
+    # mutual: what the teacher wants that the learner could teach back, whoever is looking
+    return dict(id=r.id, learner_id=r.learner_id, teacher_id=r.teacher_id, skill=r.skill_id, status=r.status,
+                name=name_of(other), swap=swap_state(r),
+                mutual=mutual_skills(r.learner_id, r.teacher_id) if r.status in OPEN else [])
 
 
 @bp.get("/match-requests")
@@ -148,6 +190,11 @@ def answer_request(request_id, action):
         abort(409, f"you can't {action} this request")
     if action == "accept":
         check_still_matches(r.teacher_id, r.learner_id, r.skill_id)
+    was_accepted = r.status == "accepted"
     r.status = dict(accept="accepted", decline="declined", cancel="cancelled")[action]
+    if action == "accept":
+        form_swap(r)
+    elif was_accepted:
+        dissolve_swaps(r)
     db.session.commit()
     return jsonify(request_json(r))

@@ -1,6 +1,9 @@
 """M7 API tests: hard filters, ranking, mutual matches and match requests."""
-from backend.models import Mastery, db
+from datetime import datetime
+
+from backend.models import CreditEntry, LearningSession, Mastery, Question, QuizAttempt, db
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
+from backend.test_sessions import book, confirm, money, start, take_quizzes
 
 
 def person(app, name, languages=("english",), slots=(), teaches=(), wants=()):
@@ -31,10 +34,40 @@ def test_matches_are_filtered_and_ranked(app):
     assert goal["skill"] == "pandas" and goal["blocked"] is None
     assert [t["teacher_id"] for t in goal["teachers"]] == [free_too, busy]   # tamil_only filtered out
     first, second = goal["teachers"]
-    # beginner, level fit 0 (gap 0.95): (15 x 1 + 15 x 1 + 10 x 1) / 60 = 67; no shared slot: 25 / 60 = 42
-    assert (first["score"], second["score"]) == (67, 42)
+    # beginner, unscored (30 x .5), level fit 0 (gap 0.95): (15 + 15 + 15 + 10) / 90 = 61; no shared slot: 44
+    assert (first["score"], second["score"]) == (61, 44)
     assert first["reasons"] == ["availability", "goal_fit"]   # no sessions yet: attendance isn't a reason
     assert set(first) == {"teacher_id", "name", "score", "reasons", "mutual"}
+
+
+def taught(app, teacher_id, learner_id, sessions=3):
+    """Settled past sessions in which the learner went from 0/2 to 2/2 (gain 1)."""
+    with app.app_context():
+        q = Question(skill_id="pandas", difficulty="easy", prompt="?", options=["a", "b"], answer_index=0)
+        db.session.add(q)
+        for day in range(1, sessions + 1):
+            s = LearningSession(learner_id=learner_id, teacher_id=teacher_id, skill_id="pandas", hours=1,
+                                status="completed", starts_at=datetime(2026, 1, day),
+                                learner_confirmed=True, teacher_confirmed=True)
+            db.session.add(s)
+            db.session.flush()
+            db.session.add_all(QuizAttempt(user_id=learner_id, skill_id="pandas", question_id=q.id, session_id=s.id,
+                                           kind=kind, correct=kind == "post") for kind in ("pre", "post") * 2)
+            db.session.add(CreditEntry(user_id=learner_id, amount=-1, reason="learn", session_id=s.id))
+        db.session.commit()
+
+
+def test_teaching_score_counts_once_there_are_enough_sessions(app):
+    learner, _ = person(app, "lee", wants=["pandas"])
+    _, new = person(app, "new", teaches=["pandas"])
+    _, proven = person(app, "proven", teaches=["pandas"])
+    _, someone = person(app, "sam")
+    taught(app, proven, someone)
+    [goal] = learner.get("/api/matches").json
+    first, second = goal["teachers"]
+    # proven: (30 x 1 + 15 + 0 + 10) / 90 = 61; new: (30 x .5 + 15 + 0 + 10) / 90 = 44
+    assert (first["teacher_id"], first["score"], second["score"]) == (proven, 61, 44)
+    assert first["reasons"] == ["teaching", "reliability"] and "teaching" not in second["reasons"]
 
 
 def test_mutual_match(app):
@@ -66,3 +99,40 @@ def test_request_lifecycle(app):
     assert seen["name"] == "lee" and seen["status"] == "cancelled"
     assert other.get("/api/match-requests").json == []
     assert learner.post("/api/match-requests", json=send).status_code == 201       # can ask again
+
+
+def accept(learner, teacher, teacher_id, skill):
+    r = learner.post("/api/match-requests", json=dict(teacher_id=teacher_id, skill=skill))
+    assert r.status_code == 201, r.json
+    return teacher.post(f"/api/match-requests/{r.json['id']}/accept").json
+
+
+def test_requests_both_ways_make_a_swap_that_moves_no_credits(app):
+    asha, a = person(app, "asha", teaches=["sql"], wants=["pandas"])
+    ben, b = person(app, "ben", teaches=["pandas"], wants=["sql"])
+    first = accept(asha, ben, b, "pandas")
+    assert first["swap"] is None and first["mutual"] == ["sql"]
+    r = ben.post("/api/match-requests", json=dict(teacher_id=a, skill="sql"))
+    assert r.json["swap"] == "on_accept"
+    assert asha.post(f"/api/match-requests/{r.json['id']}/accept").json["swap"] == "active"
+
+    sid = book(asha, b, hours=4.0).json["id"]                       # more than her 3 credits
+    start(app, sid)
+    take_quizzes(app, sid)
+    confirm(asha, sid)
+    assert confirm(ben, sid).json["result"] == "settled"
+    assert money(asha) == 3.0 and money(ben) == 3.0
+    assert ben.get("/api/teaching-scores").json["topics"][0]["sessions"] == 1   # still counts for the score
+    assert asha.get("/api/credits").json["committed"] == 0
+
+    assert asha.post(f"/api/match-requests/{first['id']}/cancel").status_code == 200
+    r = book(asha, b, hours=4.0)                                    # no swap any more: needs credits
+    assert r.status_code == 409 and "credits" in r.json["error"]
+
+
+def test_teacher_sees_no_mutual_label_when_the_learner_teaches_nothing(app):
+    learner, _ = person(app, "lee", wants=["pandas"])
+    teacher, b = person(app, "tia", teaches=["pandas"])
+    learner.post("/api/match-requests", json=dict(teacher_id=b, skill="pandas"))
+    [seen] = teacher.get("/api/match-requests").json
+    assert seen["mutual"] == [] and seen["swap"] is None

@@ -123,21 +123,41 @@ hours are under 30% of its expected hours; beginners get the highest-rated expla
 
 | Factor | How it's computed | Beginner weight | Continuing weight |
 |---|---|---|---|
-| Teaching score | Teacher's average learning gain in this topic (0.5 if no history) | 30 | 15 |
+| Teaching score | `(gain + 1) / 2`, gain = teacher's average learning gain in this topic; 0.5 before 3 sessions | 30 | 15 |
 | Level fit | `1 − |gap − 0.3| / 0.3`, clipped to 0–1, where gap = teacher − learner mastery | 20 | 30 |
 | Reliability | Teacher's share of sessions attended (1 with none yet) | 15 | 15 |
 | Availability overlap | Shared free slots ÷ learner's free slots | 15 | 15 |
 | Goal fit | 1 if teacher mastery ≥ learner's target (level 3 / 4 / 5 = mastery 0.6 / 0.75 / 0.9), else 0 | 10 | 15 |
 
 The score is the weighted average of the factors. There is no language factor: a shared language is
-already a hard filter. Teaching score is not in the app's score yet (M6 is still open); until then the
-other weights are rescaled.
+already a hard filter. Gain runs from -1 to 1, so it is moved onto 0-1; an unscored teacher counts as
+a gain of zero (not the 0.5 gain the teaching score reports for them, which would beat nearly everyone).
 
 Level fit targets a teacher about one step ahead (0.3 mastery). This follows Vygotsky's *zone of
 proximal development*: a near-peer a step ahead explains better than someone far beyond the learner.
-The top 2 factors are shown as the "why this match" reasons.
+The top 2 factors are shown as the "why this match" reasons; attendance and teaching score are only
+offered as reasons once there is history, and teaching score only if learners improved.
 
-**Match types:** one-way (paid with credits) and mutual (both teach; credit-neutral).
+**Match types:** one-way (paid with credits) and mutual (both teach; credit-neutral). Two accepted
+requests running both ways form a **swap**: sessions booked while it lasts need no credits and move
+none (no-show penalties still apply), and they still count for hours and teaching scores. Either person
+can end it by cancelling a request; sessions already booked stay free. Hours are not balanced: one side
+may take more than it gives.
+
+**Synthetic check** ([synthetic/evaluate_matching.py](synthetic/evaluate_matching.py), 511 searches in
+weeks 11-12, seed 42), expected values under the generator's own booking and learning formulas:
+
+| | Subject only | Rules | Rules without teaching score |
+|---|---|---|---|
+| Searches with a teacher | 100% | 89% | 89% |
+| Acceptance | 61% | 60% | 59% |
+| Completion (of booked) | 72% | 74% | 74% |
+| Learning gain per completed session | 0.122 | 0.153 | 0.135 |
+| Total gain per 100 searches | 5.4 | 6.8 | 5.9 |
+
+Seeds 1 and 2 agree: more gain (about 15% more in total), slightly better completion, lower acceptance,
+and 2-23% of searches left with no teacher by the hard filters. The generator already assumes that
+mastery, free time and language matter, so this checks the rules against that world, not a real one.
 
 ### 5. Teaching effectiveness
 
@@ -149,7 +169,8 @@ that). It replaces star ratings as the main quality signal in matching.
 gain correlates 0.21 with true teaching quality, star ratings 0.40
 ([synthetic/evaluate_teaching.py](synthetic/evaluate_teaching.py)). One session's gain from 3- and
 5-question quizzes is mostly noise (mean 0.11, standard deviation 0.35), and the generator's ratings
-are driven partly by the true gain. Decide before M7 how much weight the score gets.
+are driven partly by the true gain. The score kept its planned weight: matching still gains more with
+it than without (section 4).
 
 ### 6. Group exchange: 3-person cycles
 
@@ -332,6 +353,7 @@ synthetic/
   questions.json     starter questions (Python Basics, Pandas, Git), imported as pending
   generate.py        synthetic campus generator
   replay_credits.py  settles generated sessions with core/credits.py
+  evaluate_*.py      teaching score and matching checked against the hidden truth
   DATA_CARD.md       every column and assumption
   out/               generated data (git-ignored)
 ```

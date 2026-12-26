@@ -14,7 +14,8 @@ from core.teaching import MIN_SESSIONS, learning_gain, teaching_score
 from .api import int_in, load_skills, mastery_of
 from .auth import admin_required, json_body, login_required
 from .ledger import balance, has_quizzes, is_settled, paid_sessions, settle
-from .models import CreditEntry, LearningSession, QuizAttempt, Review, SessionMastery, Skill, SkillOffered, db
+from .models import (CreditEntry, ExchangeCycle, ExchangeCycleMember, LearningSession, QuizAttempt, Review,
+                     SessionMastery, Skill, SkillOffered, db)
 
 bp = Blueprint("sessions", __name__, url_prefix="/api")
 
@@ -74,10 +75,20 @@ def booking_block(learner_id, skill_id):
     return None
 
 
+def active_swap(teacher_id, learner_id, skill_id):
+    """Id of the mutual match under which this teacher teaches this learner the skill, or None."""
+    row = (ExchangeCycleMember.query.join(ExchangeCycle, ExchangeCycle.id == ExchangeCycleMember.cycle_id)
+           .filter(ExchangeCycle.status == "active", ExchangeCycleMember.user_id == teacher_id,
+                   ExchangeCycleMember.teaches_user_id == learner_id, ExchangeCycleMember.skill_id == skill_id)
+           .first())
+    return row.cycle_id if row else None
+
+
 def committed_credits(user_id):
     """Credits promised to booked sessions that have not been charged yet."""
     open_sessions = LearningSession.query.filter(LearningSession.learner_id == user_id,
-                                                 LearningSession.status != "cancelled")
+                                                 LearningSession.status != "cancelled",
+                                                 LearningSession.cycle_id.is_(None))  # swaps cost nothing
     return sum(s.hours * SPEND_PER_HOUR for s in open_sessions if not is_settled(s.id))
 
 
@@ -181,11 +192,12 @@ def book_session():
     reason = booking_block(uid, skill_id)
     if reason:
         abort(409, reason)
-    if balance(uid) - committed_credits(uid) < hours * SPEND_PER_HOUR:
+    swap = active_swap(teacher_id, uid, skill_id)  # fixed at booking, so cancelling later changes nothing
+    if swap is None and balance(uid) - committed_credits(uid) < hours * SPEND_PER_HOUR:
         abort(409, "not enough credits")
 
     s = LearningSession(learner_id=uid, teacher_id=teacher_id, skill_id=skill_id,
-                        starts_at=starts_at, hours=float(hours))
+                        starts_at=starts_at, hours=float(hours), cycle_id=swap)
     db.session.add(s)
     db.session.flush()
     db.session.add(SessionMastery(session_id=s.id, before=mastery_of(uid).get(skill_id, 0.0)))

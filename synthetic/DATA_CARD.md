@@ -106,7 +106,7 @@ Same seed and arguments → identical files.
 | File | Columns | Meaning |
 |---|---|---|
 | student_latent | ability, teaching_quality, reliability, likeability, overclaim | Hidden traits (see assumptions) |
-| mastery | student, skill, initial, final | True mastery 0–1 at semester start and end |
+| mastery | student, skill, initial, at_test, final | True mastery 0–1 at semester start, at the start of the test weeks, and at the end |
 | skill_params | skill, guess, slip | Per-skill quiz guess and slip probabilities |
 
 ## Splits
