@@ -1,5 +1,5 @@
 ideas.txt
-skill circle.pdf
+skill-circle/
 synthetic/out/
 __pycache__/
 kg.json
@@ -10,3 +10,4 @@ index.json
 instance/
 frontend/node_modules/
 frontend/dist/
+doubts.txt
