@@ -4,6 +4,7 @@ Run the API in development:   flask --app backend run --debug
 Seed or refresh skills:       flask --app backend seed-skills
 Load starter questions:       flask --app backend import-questions
 Make someone an admin:        flask --app backend promote-admin someone@college.ac.in
+Fill a throwaway database:    flask --app backend seed-demo   (DEMO.md)
 
 Configuration comes from environment variables:
   SECRET_KEY              signs session cookies (a random one is used if unset; logins reset on restart)
@@ -24,6 +25,7 @@ from werkzeug.exceptions import HTTPException, NotFound
 
 from core.skill_tree import SkillTree
 
+from .demo import seed_demo
 from .generator import DIFFICULTIES, clean_question
 from .ledger import backfill_starter_credits
 from .models import Question, Skill, SkillPrerequisite, User, db
@@ -127,6 +129,20 @@ def create_app(test_config=None):
         click.echo(f"{added} questions added as pending: approve them on the review page")
         if approve:
             click.echo(f"{approve_questions(items)} pending questions approved without review")
+
+    @app.cli.command("seed-demo")
+    def seed_demo_command():
+        """Fill an empty throwaway database with the demo accounts in DEMO.md."""
+        items = json.loads(QUESTIONS_FILE.read_text(encoding="utf-8"))
+        try:
+            if User.query.first() is None:  # seed_demo refuses the rest: leave their question bank alone
+                import_questions(items)
+                approve_questions(items)
+            emails, password = seed_demo()
+        except ValueError as e:
+            raise click.ClickException(str(e))
+        click.echo("\n".join(emails))
+        click.echo(f"Password for all: {password}")
 
     @app.cli.command("form-cycles")
     def form_cycles_command():

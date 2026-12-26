@@ -1,0 +1,67 @@
+# SkillCircle — MVP demo script
+
+About 10 minutes, from a fresh clone to every MVP feature. Needs Python 3.10+ and Node 20+. No Docker:
+the demo uses its own throwaway SQLite file, so it can't touch your real database.
+
+## 1. Set up (once)
+
+From the repository root:
+
+```powershell
+python -m venv .venv
+```
+```powershell
+.venv\Scripts\Activate.ps1
+```
+```powershell
+pip install -r requirements.txt
+```
+```powershell
+cd frontend; npm install; npm run build; cd ..
+```
+
+## 2. Seed and start
+
+```powershell
+$env:DATABASE_URL = "sqlite:///demo.db"; flask --app backend seed-demo
+```
+
+It prints six `@demo.test` accounts and **one password for all of them** (copy it; it isn't shown again).
+The demo accounts and the unreviewed starter questions are for this throwaway database only.
+
+```powershell
+flask --app backend run
+```
+
+Open http://localhost:5000 in two windows: a normal one and a private one, so two people can be logged in.
+To start over, stop the server, delete `instance/demo.db*` and seed again.
+
+## 3. The walk-through
+
+| # | Who | Do this | What it shows |
+|---|---|---|---|
+| 1 | a new person | **Create an account** (tick consent). On **Profile** set a language and free times, then **Save profile**. On **Skill tree** pick Python Basics → **Placement quiz** (answers are in `synthetic/questions.json`). On **Profile**, add it under skills to teach and save | Registration, profile, quiz, "teaching needs 85% mastery" |
+| 2 | asha | **Matches**: under Pandas, Ben is ranked above Chitra, each with a score and reasons; Ben is marked mutual | Ranking and one-way matches |
+| 3 | asha, then ben | Asha: **Send request** to Ben. Ben: **Accept** it, then **Send request** to Asha for SQL. Asha: **Accept** | Requests; two requests both ways make a swap |
+| 4 | asha | **Sessions**: book Ben (marked "swap, no credits"), then **Cancel session** | Booking from shared free times |
+| 5 | asha | **Sessions** → Past: yesterday's session with Chitra → **Post-quiz**. Back on Sessions, "It took place", rate 5, **Confirm** | Pre/post quiz, review. All 5 right still shows 15% mastery: Asha hasn't passed the prerequisite, Python Basics |
+| 6 | chitra | **Sessions**: **Confirm** "It took place". "Credits you can spend" is now 4.25 for Chitra and 2 for Asha | Two-sided confirmation and the credit rules (3 − 1; 3 + 1 × 1.25) |
+| 7 | terminal | In a second terminal (activate `.venv`): `$env:DATABASE_URL = "sqlite:///demo.db"; flask --app backend form-cycles` prints `1 cycles proposed` | Weekly cycle batch |
+| 8 | chitra, dev, esha | **Matches** → Swaps: each **Accept**. Chitra teaches Esha Git, Esha teaches Dev Linear Algebra, Dev teaches Chitra Statistics | 3-person exchange |
+| 9 | asha | **Study plan**: goal Machine Learning, 6 hours a week, a date some months away | Prerequisite-ordered plan with hours, dates and a peer per step. Without Claude credentials the activity text is empty and the page says so |
+| 10 | asha, then admin | Asha: on **Matches**, **Report** Chitra, **Send report**. Admin: **Admin** → the report → **Mark resolved**; unsettled sessions and question review are on the same page | Trust and safety |
+
+Also worth a click: the light/dark switch, **Notifications** (requests and cycle invitations) and the language
+menu (tick Hindi or Tamil on the profile first).
+
+## 4. Pilot with classmates (not done yet: needs real, consenting people)
+
+- [ ] Decide the starter credits (README "Data strategy": 3 blocks about a fifth of synthetic bookings, 6 blocks few).
+- [ ] Have a person review the questions on the Review page; don't use `--approve`.
+- [ ] Use MySQL (`docker compose up -d --wait`), set `SECRET_KEY`, never `--debug`, and never the demo database.
+- [ ] Tell people what is stored and who sees it (README "Trust and safety"), that there is no email
+      verification or login rate limit yet, and how to ask for their data to be deleted (by hand for now).
+- [ ] Recruit a handful who can teach different things, with overlapping free times.
+- [ ] Run `form-cycles` weekly; check the Admin page for reports and unsettled sessions.
+- [ ] Back up the database, then record the report's measures: relevant recommendations, accepted requests,
+      completed sessions, feedback, and pre/post-quiz change. Report only what was measured.
