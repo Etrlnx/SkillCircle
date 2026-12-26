@@ -1,7 +1,7 @@
 """Stored credit ledger (M5): feeds the database into the rules in core/credits.py."""
 from sqlalchemy import func
 
-from core.credits import STARTER_CREDITS, Ledger, Session
+from core.credits import SAME_PAIR_WINDOW_DAYS, STARTER_CREDITS, Ledger, Session
 
 from .models import CreditEntry, LearningSession, QuizAttempt, Review, User, db
 
@@ -53,6 +53,8 @@ def settle(s):
     """
     if is_settled(s.id):
         return "already_settled"
+    # one settlement at a time per teacher: the weekly cap and same-pair limit read their other sessions
+    db.session.get(User, s.teacher_id, with_for_update=True)
     day = day_of(s.starts_at)
     week_start = day - day % 7
     earned = (db.session.query(CreditEntry.amount, LearningSession.starts_at)
@@ -64,7 +66,10 @@ def settle(s):
     ledger.restore(
         {s.learner_id: balance(s.learner_id), s.teacher_id: balance(s.teacher_id)},
         {(s.teacher_id, day // 7): sum(a for a, at in earned if week_start <= day_of(at) < week_start + 7)},
-        {(s.teacher_id, s.learner_id): [day_of(p.starts_at) for p in pair if day_of(p.starts_at) <= day]},
+        # later sessions count too, or confirming the newest first would dodge the limit
+        # ponytail: 30 days either side, a little strict out of order; count true windows if that matters
+        {(s.teacher_id, s.learner_id): [day_of(p.starts_at) for p in pair
+                                        if abs(day_of(p.starts_at) - day) < SAME_PAIR_WINDOW_DAYS]},
     )
     review = db.session.get(Review, s.id)
     taught_before = paid_sessions(learner_id=s.teacher_id, skill_id=s.skill_id).first() is not None
