@@ -6,7 +6,7 @@ import { LangContext, LOCALES, useT } from '../i18n.js'
 import { DAYS, SLOTS } from './Profile.jsx'
 
 // Swap cycles (M8), ranked teachers for each learning goal (M7), and the match requests sent and received.
-const REASONS = {
+export const REASONS = {
   teaching: 'their learners improve',
   level_fit: 'a step ahead of you',
   reliability: 'turns up to sessions',
@@ -116,7 +116,7 @@ export default function Matches() {
       {data.goals.map((goal) => (
         <div key={goal.skill}>
           <h2>{skill(goal.skill)}</h2>
-          {goal.blocked && <p className="muted">{t(goal.blocked)}</p>}
+          {goal.blocked && <p className="muted">{t(goal.blocked)} <Link to="/plan">{t('Study plan')}</Link></p>}
           {!goal.blocked && goal.teachers.length === 0 && <p className="muted">{t('No matching teacher yet.')}</p>}
           <ul className="list">
             {goal.teachers.map((x) => (

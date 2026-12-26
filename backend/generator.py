@@ -1,6 +1,7 @@
-"""LLM quiz generator (M4, README "Assessment"): skill + difficulty -> multiple-choice questions.
+"""The Claude calls: quiz questions (M4, README "Assessment") and study plan text (M9, "AI tools").
 
 Generated questions are only drafts: an admin approves them into the bank before any quiz uses them.
+Study plan text is advice the learner can edit; the plan itself is built without it (core/plan.py).
 Credentials come from the environment (ANTHROPIC_API_KEY or an `ant auth login` profile).
 """
 import json
@@ -28,6 +29,21 @@ SCHEMA = {
 }
 
 
+_STEP_TEXT = {
+    "type": "object",
+    "properties": {"skill": {"type": "string"}, "activities": {"type": "string"}, "revision": {"type": "string"}},
+    "required": ["skill", "activities", "revision"],
+    "additionalProperties": False,
+}
+PLAN_SCHEMA = {
+    "type": "object",
+    "properties": {"steps": {"type": "array", "items": _STEP_TEXT}},
+    "required": ["steps"],
+    "additionalProperties": False,
+}
+MAX_STEP_TEXT = 2000  # characters, for generated and learner-edited study plan text
+
+
 class GenerationError(Exception):
     """The model gave nothing usable; the message is safe to show an admin."""
 
@@ -51,34 +67,39 @@ def clean_question(data):
     return dict(prompt=prompt.strip(), options=options, answer_index=answer, explanation=explanation.strip())
 
 
-def generate_questions(skill_name, difficulty, count, client=None):
-    """Up to `count` valid draft questions. Raises GenerationError. `client` is for tests."""
+def _ask(prompt, schema, client):
+    """Claude's answer to the prompt as JSON matching the schema. Raises GenerationError."""
     if client is None:
         try:
             import anthropic
         except ImportError:
             raise GenerationError("the anthropic package is not installed: pip install -r requirements.txt")
-        client = anthropic.Anthropic()
     try:
+        client = client or anthropic.Anthropic()  # raises on a broken credentials setup
         response = client.beta.messages.create(
             model=MODEL,
             max_tokens=16000,
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",  # a declined request is re-run on another model
-            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
-            messages=[{"role": "user", "content": (
-                f"Write {count} {difficulty} multiple-choice questions that test a college student's knowledge "
-                f"of {skill_name}. Each question has 4 options with exactly one correct answer, answer_index "
-                "(counting from 0) and a short explanation. Each must be answerable from the text alone, and "
-                "no two may test the same fact.")}],
+            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema}},
+            messages=[{"role": "user", "content": prompt}],
         )
         if response.stop_reason != "end_turn":
             raise GenerationError(f"the model stopped early ({response.stop_reason}): try again")
-        drafts = json.loads(next(b.text for b in reversed(response.content) if b.type == "text"))["questions"]
+        return json.loads(next(b.text for b in reversed(response.content) if b.type == "text"))
     except GenerationError:
         raise
     except Exception as e:  # SDK, credential and network errors; the SDK has already retried
-        raise GenerationError(f"quiz generation failed ({type(e).__name__}: {e})") from e
+        raise GenerationError(f"generation failed ({type(e).__name__}: {e})") from e
+
+
+def generate_questions(skill_name, difficulty, count, client=None):
+    """Up to `count` valid draft questions. Raises GenerationError. `client` is for tests."""
+    drafts = _ask(
+        f"Write {count} {difficulty} multiple-choice questions that test a college student's knowledge "
+        f"of {skill_name}. Each question has 4 options with exactly one correct answer, answer_index "
+        "(counting from 0) and a short explanation. Each must be answerable from the text alone, and "
+        "no two may test the same fact.", SCHEMA, client)["questions"]
 
     questions = []
     for draft in drafts[:count]:
@@ -89,3 +110,30 @@ def generate_questions(skill_name, difficulty, count, client=None):
     if not questions:
         raise GenerationError("the model returned no usable questions: try again")
     return questions
+
+
+def write_activities(goal_name, steps, client=None):
+    """{skill id: {activities, revision}} for study plan steps. Raises GenerationError.
+
+    steps: dicts with skill, name, hours and, for a stuck learner, weak (prerequisite names). Nothing
+    identifying the learner is sent.
+    """
+    lines = []
+    for x in steps:
+        line = f"- {x['skill']}: {x['name']}, about {x['hours']:g} hours"
+        if x.get("stuck"):
+            line += "; the learner has used the expected hours with little progress, so suggest a different approach"
+            if x.get("weak"):
+                line += f" and shoring up {', '.join(x['weak'])} first"
+        lines.append(line)
+    drafts = _ask(
+        f"A college student is working towards {goal_name}. For each study step below, write `activities`: "
+        "2 or 3 hands-on practice activities that fit the hours, and `revision`: 1 or 2 suggestions for "
+        "revising it later. Plain text, one item per line, no markdown. Put the step's id (before the colon) "
+        "in `skill`.\n" + "\n".join(lines), PLAN_SCHEMA, client)["steps"]
+    wanted = {x["skill"] for x in steps}
+    texts = {d["skill"]: {k: d[k].strip()[:MAX_STEP_TEXT] for k in ("activities", "revision")}
+             for d in drafts if d["skill"] in wanted}
+    if not texts:
+        raise GenerationError("the model returned no usable study plan text: try again")
+    return texts

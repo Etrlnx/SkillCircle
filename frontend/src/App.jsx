@@ -9,6 +9,7 @@ import Quiz from './pages/Quiz.jsx'
 import Review from './pages/Review.jsx'
 import Sessions from './pages/Sessions.jsx'
 import SkillTree from './pages/SkillTree.jsx'
+import StudyPlan from './pages/StudyPlan.jsx'
 
 const AuthContext = createContext(null)
 export const useAuth = () => useContext(AuthContext)
@@ -66,6 +67,7 @@ function Header({ lang, onLang }) {
           <nav>
             <NavLink to="/skills">{t('Skill tree')}</NavLink>
             <NavLink to="/matches">{t('Matches')}</NavLink>
+            <NavLink to="/plan">{t('Study plan')}</NavLink>
             <NavLink to="/sessions">{t('Sessions')}</NavLink>
             <NavLink to="/profile">{t('Profile')}</NavLink>
             {user.role === 'admin' && <NavLink to="/review">{t('Review')}</NavLink>}
@@ -113,6 +115,7 @@ export default function App() {
           <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
           <Route path="/skills" element={<RequireAuth><SkillTree /></RequireAuth>} />
           <Route path="/matches" element={<RequireAuth><Matches /></RequireAuth>} />
+          <Route path="/plan" element={<RequireAuth><StudyPlan /></RequireAuth>} />
           <Route path="/sessions" element={<RequireAuth><Sessions /></RequireAuth>} />
           <Route path="/quiz/:kind" element={<RequireAuth><Quiz key={location.key} /></RequireAuth>} />
           <Route path="/review" element={user?.role === 'admin' ? <Review /> : <Navigate to="/skills" replace />} />

@@ -64,6 +64,7 @@ button.link { background: none; color: var(--accent); padding: 0.25rem; }
 .muted { color: var(--muted); font-size: 0.9rem; }
 .error { color: var(--error); }
 .ok { color: var(--ok); }
+.warn { color: var(--warn); }
 
 .grid { border-collapse: collapse; width: 100%; max-width: 26rem; }
 .grid input { width: 1.15rem; height: 1.15rem; }
@@ -106,6 +107,11 @@ textarea { font: inherit; background: var(--card); color: var(--ink); padding: 0
 .prompt { margin: 0 0 0.75rem; white-space: pre-wrap; }
 label.check.option { margin-bottom: 0.4rem; }
 .list { list-style: none; padding: 0; }
+
+/* study plan */
+.steps { padding-left: 1.2rem; }
+.step { border-top: 1px solid var(--line); padding-bottom: 1rem; }
+hr { border: 0; border-top: 2px solid var(--line); margin: 1.5rem 0 1rem; }
 
 /* theme toggle */
 .header select.lang { height: 36px; padding: 0 0.4rem; margin-left: auto; }
