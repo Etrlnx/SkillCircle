@@ -37,6 +37,7 @@ h3 { font-size: 0.95rem; margin: 1.2rem 0 0.4rem; }
 
 .page { padding: 1.5rem; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1.5rem; max-width: 760px; margin: 0 auto; }
+.card + .card { margin-top: 1rem; }
 .card.narrow { width: 100%; max-width: 400px; padding-block: 2.5rem; }
 .card.narrow .check { margin-bottom: 1.5rem; }
 .card.narrow > button { display: block; width: fit-content; margin: 0.5rem auto 0; }
@@ -112,6 +113,14 @@ label.check.option { margin-bottom: 0.4rem; }
 .steps { padding-left: 1.2rem; }
 .step { border-top: 1px solid var(--line); padding-bottom: 1rem; }
 hr { border: 0; border-top: 2px solid var(--line); margin: 1.5rem 0 1rem; }
+
+/* sessions, notifications, report and block */
+.session, .note { border-top: 1px solid var(--line); padding: 0.75rem 0; overflow-wrap: anywhere; }
+.note.unread { font-weight: 600; }
+.safety { display: contents; font-size: 0.9rem; }
+.safety form { flex-basis: 100%; }
+.badge { margin-left: 0.3rem; padding: 0 0.4rem; border-radius: 999px; background: #1f6feb; color: #fff; font-size: 0.75rem; }
+summary { cursor: pointer; }
 
 /* theme toggle */
 .header select.lang { height: 36px; padding: 0 0.4rem; margin-left: auto; }

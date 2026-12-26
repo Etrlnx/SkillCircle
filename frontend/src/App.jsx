@@ -2,8 +2,10 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api.js'
 import { LangContext, LANGUAGES, LOCALES, useT } from './i18n.js'
+import Admin from './pages/Admin.jsx'
 import AuthPage from './pages/AuthPage.jsx'
 import Matches from './pages/Matches.jsx'
+import Notifications from './pages/Notifications.jsx'
 import Profile from './pages/Profile.jsx'
 import Quiz from './pages/Quiz.jsx'
 import Review from './pages/Review.jsx'
@@ -50,7 +52,7 @@ function ThemeToggle() {
   )
 }
 
-function Header({ lang, onLang }) {
+function Header({ lang, onLang, unread }) {
   const t = useT()
   const { user, setUser } = useAuth()
   const navigate = useNavigate()
@@ -69,8 +71,11 @@ function Header({ lang, onLang }) {
             <NavLink to="/matches">{t('Matches')}</NavLink>
             <NavLink to="/plan">{t('Study plan')}</NavLink>
             <NavLink to="/sessions">{t('Sessions')}</NavLink>
+            <NavLink to="/notifications">
+              {t('Notifications')}{unread > 0 && <span className="badge">{unread}</span>}
+            </NavLink>
             <NavLink to="/profile">{t('Profile')}</NavLink>
-            {user.role === 'admin' && <NavLink to="/review">{t('Review')}</NavLink>}
+            {user.role === 'admin' && <NavLink to="/admin">{t('Admin')}</NavLink>}
           </nav>
           <span className="who">{user.name}{user.role === 'admin' && ` (${t('admin')})`}</span>
           <button className="link" onClick={logout}>{t('Log out')}</button>
@@ -90,10 +95,18 @@ function Header({ lang, onLang }) {
 export default function App() {
   const [user, setUser] = useState(undefined) // undefined = still checking, null = logged out
   const location = useLocation()
+  const [unread, setUnread] = useState(0)
+  const reading = location.pathname === '/notifications'
 
   useEffect(() => {
     api('/auth/me').then(setUser).catch(() => setUser(null))
   }, [])
+
+  // checked on every page change, which is also when due reminders get written
+  useEffect(() => {
+    if (user && !reading) api('/notifications').then((inbox) => setUnread(inbox.unread)).catch(() => {})
+    else setUnread(0)
+  }, [user?.id, location.key, reading])
 
   // The site can be shown in any language ticked on the profile; English when logged out.
   const [picked, setPicked] = useState(() => localStorage.lang)
@@ -107,7 +120,7 @@ export default function App() {
   return (
     <AuthContext.Provider value={{ user, setUser }}>
       <LangContext.Provider value={lang}>
-      <Header lang={lang} onLang={pickLang} />
+      <Header lang={lang} onLang={pickLang} unread={unread} />
       <main className="page">
         <Routes>
           <Route path="/login" element={user ? <Navigate to="/skills" replace /> : <AuthPage key="login" mode="login" />} />
@@ -117,6 +130,8 @@ export default function App() {
           <Route path="/matches" element={<RequireAuth><Matches /></RequireAuth>} />
           <Route path="/plan" element={<RequireAuth><StudyPlan /></RequireAuth>} />
           <Route path="/sessions" element={<RequireAuth><Sessions /></RequireAuth>} />
+          <Route path="/notifications" element={<RequireAuth><Notifications /></RequireAuth>} />
+          <Route path="/admin" element={user?.role === 'admin' ? <Admin /> : <Navigate to="/skills" replace />} />
           <Route path="/quiz/:kind" element={<RequireAuth><Quiz key={location.key} /></RequireAuth>} />
           <Route path="/review" element={user?.role === 'admin' ? <Review /> : <Navigate to="/skills" replace />} />
           <Route path="*" element={<Navigate to={user ? '/skills' : '/login'} replace />} />

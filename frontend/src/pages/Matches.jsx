@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api.js'
 import { useAuth } from '../App.jsx'
 import { LangContext, LOCALES, useT } from '../i18n.js'
+import Safety from '../Safety.jsx'
 import { DAYS, SLOTS } from './Profile.jsx'
 
 // Swap cycles (M8), ranked teachers for each learning goal (M7), and the match requests sent and received.
@@ -61,6 +62,10 @@ export default function Matches() {
     (r) => r.learner_id === user.id && r.teacher_id === teacher && r.skill === id && OPEN.includes(r.status),
   )
 
+  // the people you teach or learn from in a cycle, once each (in a two-person swap they are the same one)
+  const partners = (c) => [...new Map(c.steps.flatMap((s) => (s.teacher_id === user.id ? [[s.learner_id, s.learner]]
+    : s.learner_id === user.id ? [[s.teacher_id, s.teacher]] : [])))]
+
   // one line per teaching pair, worded for the reader, with their shared free times
   const step = (s) => {
     const mine = s.teacher_id === user.id ? 'You teach {name} {skill}'
@@ -98,6 +103,9 @@ export default function Matches() {
                       </span>
                     ))}
                   </span>
+                  {partners(c).map(([id, name]) => (
+                    <span key={id}>{name} <Safety userId={id} name={name} onBlocked={load} /></span>
+                  ))}
                   <span>
                     {proposed && !c.accepted && <><button onClick={answer('accept')}>{t('Accept')}</button>{' '}</>}
                     <button className="secondary" onClick={answer('leave')}>
@@ -133,6 +141,7 @@ export default function Matches() {
                   : <button onClick={() => send('/match-requests', { teacher_id: x.teacher_id, skill: goal.skill })}>
                       {t('Send request')}
                     </button>}
+                <Safety userId={x.teacher_id} name={x.name} onBlocked={load} />
               </li>
             ))}
           </ul>
@@ -160,10 +169,12 @@ export default function Matches() {
                         <button className="secondary" onClick={answer('decline')}>{t('Decline')}</button>
                       </>
                     )}
+                    {r.status === 'accepted' && !teaching && <><Link to="/sessions">{t('Book a session')}</Link>{' '}</>}
                     {(r.status === 'accepted' || (r.status === 'pending' && !teaching)) && (
                       <button className="secondary" onClick={answer('cancel')}>{t('Cancel')}</button>
                     )}
                   </span>
+                  <Safety userId={teaching ? r.learner_id : r.teacher_id} name={r.name} onBlocked={load} />
                 </li>
               )
             })}

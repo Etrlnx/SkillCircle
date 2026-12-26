@@ -1,0 +1,56 @@
+import { useState } from 'react'
+import { api } from './api.js'
+import { useT } from './i18n.js'
+
+// Report and block one person (M10). Used wherever another student's name is shown.
+export default function Safety({ userId, name, onBlocked }) {
+  const t = useT()
+  const [reason, setReason] = useState(null) // null: the report form is closed
+  const [message, setMessage] = useState({})
+
+  async function send(path, body, done) {
+    setMessage({})
+    try {
+      await api(path, { method: 'POST', body })
+      done()
+    } catch (err) {
+      setMessage({ error: err.message })
+    }
+  }
+
+  function report(e) {
+    e.preventDefault()
+    send('/reports', { user_id: userId, reason }, () => {
+      setReason(null)
+      setMessage({ ok: 'Report sent to the admins.' })
+    })
+  }
+
+  function block() {
+    const question = 'Block {name}? You will not be matched or booked together, and open requests and upcoming sessions between you end.'
+    if (window.confirm(t(question, { name }))) send('/blocks', { user_id: userId }, onBlocked)
+  }
+
+  return (
+    <span className="safety">
+      <button type="button" className="link" aria-label={t('Report {name}', { name })}
+              onClick={() => setReason(reason === null ? '' : null)}>
+        {t('Report')}
+      </button>
+      <button type="button" className="link" aria-label={t('Block {name}', { name })} onClick={block}>
+        {t('Block')}
+      </button>
+      {reason !== null && (
+        <form onSubmit={report}>
+          <label>
+            {t('What happened with {name}?', { name })}
+            <textarea rows={3} maxLength={1000} required value={reason} onChange={(e) => setReason(e.target.value)} />
+          </label>
+          <button>{t('Send report')}</button>
+        </form>
+      )}
+      {message.ok && <span className="ok" role="status">{t(message.ok)}</span>}
+      {message.error && <span className="error" role="alert">{t(message.error)}</span>}
+    </span>
+  )
+}

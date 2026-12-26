@@ -41,6 +41,40 @@ function SkillRows({ title, rows, setRows, skills, levelKey, levels, exclude, ne
   )
 }
 
+// People you blocked, with the way back.
+function Blocked() {
+  const t = useT()
+  const [people, setPeople] = useState([])
+  const [error, setError] = useState('')
+  const load = () => api('/blocks').then(setPeople).catch((err) => setError(err.message))
+  useEffect(() => { load() }, [])
+
+  async function unblock(id) {
+    try {
+      await api(`/blocks/${id}`, { method: 'DELETE' })
+    } catch (err) {
+      setError(err.message)
+    }
+    load()
+  }
+
+  if (people.length === 0 && !error) return null
+  return (
+    <section className="card">
+      <h2>{t('Blocked people')}</h2>
+      {error && <p className="error" role="alert">{t(error)}</p>}
+      <ul className="list">
+        {people.map((p) => (
+          <li key={p.user_id} className="row">
+            <span className="grow">{p.name}</span>
+            <button type="button" className="secondary" onClick={() => unblock(p.user_id)}>{t('Unblock')}</button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 export default function Profile() {
   const t = useT()
   const { user, setUser } = useAuth()
@@ -98,6 +132,7 @@ export default function Profile() {
   const levels = { 1: '1 Beginner', 2: '2', 3: '3', 4: '4', 5: '5 Expert' }
 
   return (
+    <>
     <form className="card" onSubmit={save}>
       <h1>{t('Your profile')}</h1>
       <label>{t('Name')}<input value={form.name} onChange={(e) => set({ name: e.target.value })} required maxLength={100} /></label>
@@ -152,5 +187,7 @@ export default function Profile() {
       {status.saved && <p className="ok" role="status">{t('Saved.')}</p>}
       <button>{t('Save profile')}</button>
     </form>
+    <Blocked />
+    </>
   )
 }
