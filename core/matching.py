@@ -1,0 +1,67 @@
+"""Matching rules (M7, README "Matching (rule-based)"): hard filters, factors, score and reasons.
+
+Pure logic. The teaching-score factor waits for M6: a factor left out of the dict is dropped and
+the other weights are rescaled, so the score stays 0-100. To add it, pass factors["teaching"]
+and give it a WEIGHTS entry.
+"""
+from core.credits import expected_hours
+from core.skill_tree import MASTERED
+
+MIN_GAP = 0.2            # the teacher must be at least this far ahead of the learner
+TARGET_GAP = 0.3         # "one step ahead" scores highest
+BEGINNER_SHARE = 0.3     # a learner is a beginner under this share of the topic's expected hours
+TARGET_MASTERY = {3: 0.6, 4: 0.75, 5: 0.9}  # goal target level -> mastery
+# factor: (beginner weight, continuing weight)
+WEIGHTS = {"level_fit": (20, 30), "reliability": (15, 15), "availability": (15, 15), "goal_fit": (10, 15)}
+
+
+def eligible(teacher_mastery, learner_mastery, teacher_languages, learner_languages):
+    """Hard filters on one pair: teacher mastered the skill, far enough ahead, and a shared language."""
+    return (teacher_mastery >= MASTERED
+            and round(teacher_mastery - learner_mastery, 9) >= MIN_GAP
+            and bool(set(teacher_languages) & set(learner_languages)))
+
+
+def is_beginner(hours, difficulty):
+    """Whether the learner's hours in a topic are under 30% of its expected hours."""
+    return hours < BEGINNER_SHARE * expected_hours(difficulty)
+
+
+def level_fit(teacher_mastery, learner_mastery):
+    """1 at a mastery gap of 0.3, falling to 0 at a gap of 0 or 0.6."""
+    gap = teacher_mastery - learner_mastery
+    return max(0.0, 1 - abs(gap - TARGET_GAP) / TARGET_GAP)
+
+
+def reliability(attended, total):
+    """Teacher's share of sessions attended; 1.0 with no sessions yet (nothing missed)."""
+    return attended / total if total else 1.0
+
+
+def availability_overlap(learner_slots, teacher_slots):
+    """Shared free slots / learner's free slots; 0 if the learner listed none."""
+    if not learner_slots:
+        return 0.0
+    return len(set(learner_slots) & set(teacher_slots)) / len(set(learner_slots))
+
+
+def goal_fit(teacher_mastery, target_level):
+    """1 if the teacher's mastery reaches the learner's target level, else 0."""
+    return 1.0 if teacher_mastery >= TARGET_MASTERY[target_level] else 0.0
+
+
+def _weighted(factors, beginner):
+    """Each factor's points before rescaling: weight x value."""
+    return {name: WEIGHTS[name][0 if beginner else 1] * value for name, value in factors.items()}
+
+
+def match_score(factors, beginner):
+    """Weighted average of the factors (each 0-1), as 0-100."""
+    total = sum(WEIGHTS[name][0 if beginner else 1] for name in factors)
+    return 100 * sum(_weighted(factors, beginner).values()) / total
+
+
+def top_reasons(factors, beginner, count=2):
+    """"Why this match": the factors that added the most points, at most `count`, none that added nothing."""
+    points = _weighted(factors, beginner)
+    return [name for name in sorted(points, key=points.get, reverse=True) if points[name] > 0][:count]

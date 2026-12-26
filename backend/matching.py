@@ -1,0 +1,153 @@
+"""Matching endpoints (M7): ranked teachers for each learning goal, and match requests.
+
+The rules are in core/matching.py. A request only records that two people agreed: booking it is
+M10, and credit-neutral settlement of mutual matches is still to come.
+"""
+from flask import Blueprint, abort, g, jsonify
+
+from core.matching import (availability_overlap, eligible, goal_fit, is_beginner, level_fit, match_score,
+                           reliability, top_reasons)
+
+from .api import mastery_of
+from .auth import json_body, login_required
+from .models import (Availability, LearningGoal, LearningSession, MatchRequest, Skill, SkillOffered,
+                     StudentProfile, UserLanguage, db)
+from .sessions import OUTCOMES, booking_block, confirmed_sessions
+
+bp = Blueprint("matching", __name__, url_prefix="/api")
+
+OPEN = ("pending", "accepted")
+ATTENDED = ("completed", "no_show_learner")  # outcomes in which the teacher turned up
+
+
+def languages_of(user_id):
+    return {l.language for l in UserLanguage.query.filter_by(user_id=user_id)}
+
+
+def slots_of(user_id):
+    return {(a.day, a.slot) for a in Availability.query.filter_by(user_id=user_id)}
+
+
+def name_of(user_id):
+    return db.session.get(StudentProfile, user_id).name
+
+
+def fits(teacher_id, learner_id, skill_id):
+    """The hard filters for one pair, apart from the learner's own block (booking_block)."""
+    return (teacher_id != learner_id
+            and db.session.get(SkillOffered, (teacher_id, skill_id)) is not None
+            and eligible(mastery_of(teacher_id).get(skill_id, 0.0), mastery_of(learner_id).get(skill_id, 0.0),
+                         languages_of(teacher_id), languages_of(learner_id)))
+
+
+def reliability_of(teacher_id):
+    """Attendance over the sessions they were booked to teach and both sides agreed on, and how many."""
+    agreed = LearningSession.query.filter_by(teacher_id=teacher_id, learner_confirmed=True, teacher_confirmed=True)
+    statuses = [s.status for s in agreed if s.status in OUTCOMES]
+    return reliability(sum(s in ATTENDED for s in statuses), len(statuses)), len(statuses)
+
+
+def mutual_skills(user_id, other_id):
+    """Skills the other person wants that this user could teach them: a mutual match if not empty."""
+    return sorted(x.skill_id for x in LearningGoal.query.filter_by(user_id=other_id)
+                  if fits(user_id, other_id, x.skill_id) and not booking_block(other_id, x.skill_id))
+
+
+def ranked_teachers(learner_id, goal):
+    """Teachers passing the hard filters for one goal, best score first."""
+    skill_id = goal.skill_id
+    hours = sum(s.hours for s in confirmed_sessions(learner_id=learner_id, skill_id=skill_id))
+    beginner = is_beginner(hours, db.session.get(Skill, skill_id).difficulty)
+    learner_mastery = mastery_of(learner_id).get(skill_id, 0.0)
+    learner_slots = slots_of(learner_id)
+    teachers = []
+    # ponytail: several queries per candidate; load them in one pass if a campus makes this slow
+    for offer in SkillOffered.query.filter_by(skill_id=skill_id):
+        uid = offer.user_id
+        if not fits(uid, learner_id, skill_id):
+            continue
+        teacher_mastery = mastery_of(uid)[skill_id]
+        attendance, taught = reliability_of(uid)
+        factors = dict(level_fit=level_fit(teacher_mastery, learner_mastery), reliability=attendance,
+                       availability=availability_overlap(learner_slots, slots_of(uid)),
+                       goal_fit=goal_fit(teacher_mastery, goal.target_level))
+        # with no sessions yet, attendance still scores but is not offered as a reason
+        shown = {k: v for k, v in factors.items() if taught or k != "reliability"}
+        # factor values stay on the server: they would reveal the teacher's mastery
+        teachers.append(dict(teacher_id=uid, name=name_of(uid), score=round(match_score(factors, beginner)),
+                             reasons=top_reasons(shown, beginner), mutual=mutual_skills(learner_id, uid)))
+    return sorted(teachers, key=lambda t: (-t["score"], t["teacher_id"]))
+
+
+@bp.get("/matches")
+@login_required
+def matches():
+    """For each of the user's learning goals: why they can't book it, or the ranked teachers."""
+    result = []
+    for goal in LearningGoal.query.filter_by(user_id=g.user.id).order_by(LearningGoal.skill_id):
+        blocked = booking_block(g.user.id, goal.skill_id)
+        result.append(dict(skill=goal.skill_id, blocked=blocked,
+                           teachers=[] if blocked else ranked_teachers(g.user.id, goal)))
+    return jsonify(result)
+
+
+def request_json(r):
+    other = r.teacher_id if r.learner_id == g.user.id else r.learner_id
+    return dict(id=r.id, learner_id=r.learner_id, teacher_id=r.teacher_id, skill=r.skill_id, status=r.status,
+                name=name_of(other), mutual=mutual_skills(g.user.id, other) if r.status in OPEN else [])
+
+
+def check_still_matches(teacher_id, learner_id, skill_id):
+    reason = booking_block(learner_id, skill_id)
+    if reason or not db.session.get(LearningGoal, (learner_id, skill_id)) or not fits(teacher_id, learner_id, skill_id):
+        abort(409, "this is no longer a match")
+
+
+@bp.get("/match-requests")
+@login_required
+def list_requests():
+    """Requests the user sent or received, newest first."""
+    uid = g.user.id
+    mine = MatchRequest.query.filter((MatchRequest.learner_id == uid) | (MatchRequest.teacher_id == uid))
+    return jsonify([request_json(r) for r in mine.order_by(MatchRequest.id.desc())])
+
+
+@bp.post("/match-requests")
+@login_required
+def send_request():
+    """A learner asks a matching teacher for one of their goal skills."""
+    data = json_body()
+    teacher_id, skill_id = data.get("teacher_id"), data.get("skill")
+    if not isinstance(teacher_id, int) or not isinstance(skill_id, str):
+        abort(400, "choose a teacher and a skill")
+    check_still_matches(teacher_id, g.user.id, skill_id)  # also rejects yourself: MySQL has no CHECK for it
+    same = MatchRequest.query.filter_by(learner_id=g.user.id, teacher_id=teacher_id, skill_id=skill_id)
+    # ponytail: two simultaneous sends could both get in; a partial unique index is not portable to MySQL
+    if same.filter(MatchRequest.status.in_(OPEN)).first():
+        abort(409, "you already have an open request with this teacher")
+    r = MatchRequest(learner_id=g.user.id, teacher_id=teacher_id, skill_id=skill_id)
+    db.session.add(r)
+    db.session.commit()
+    return jsonify(request_json(r)), 201
+
+
+@bp.post("/match-requests/<int:request_id>/<any(accept, decline, cancel):action>")
+@login_required
+def answer_request(request_id, action):
+    """The teacher accepts or declines a pending request. The learner may cancel it while pending;
+    either person may cancel once it is accepted."""
+    uid = g.user.id
+    r = db.session.get(MatchRequest, request_id, with_for_update=True)
+    if r is None or uid not in (r.learner_id, r.teacher_id):
+        abort(404, "no such request")
+    if action == "cancel":
+        allowed = r.status == "accepted" or (r.status == "pending" and uid == r.learner_id)
+    else:
+        allowed = r.status == "pending" and uid == r.teacher_id
+    if not allowed:
+        abort(409, f"you can't {action} this request")
+    if action == "accept":
+        check_still_matches(r.teacher_id, r.learner_id, r.skill_id)
+    r.status = dict(accept="accepted", decline="declined", cancel="cancelled")[action]
+    db.session.commit()
+    return jsonify(request_json(r))
