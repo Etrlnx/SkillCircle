@@ -271,3 +271,54 @@ class Block(db.Model):
     __tablename__ = "blocks"
     blocker_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     blocked_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+
+class TutorListing(db.Model):
+    __tablename__ = "tutor_listings"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tutor_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False
+    )
+    skill_id = db.Column(
+        db.String(50),
+        db.ForeignKey("skills.id"),
+        nullable=False
+    )
+    qualification = db.Column(db.String(200), nullable=False)
+    description = db.Column(db.Text, nullable=False, default="")
+    hourly_rate = db.Column(db.Float, nullable=False)
+    mode = db.Column(db.String(10), nullable=False, default="online")
+    session_type = db.Column(db.String(10), nullable=False, default="one_to_one")
+    active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=now)
+
+    __table_args__ = (
+        db.CheckConstraint("hourly_rate >= 0"),
+        db.CheckConstraint("mode IN ('online', 'in_person')"),
+        db.CheckConstraint("session_type IN ('one_to_one', 'group')"),
+    )
+
+
+class TutorBooking(db.Model):
+    __tablename__ = "tutor_bookings"
+
+    id = db.Column(db.Integer, primary_key=True)
+    listing_id = db.Column(
+        db.Integer,
+        db.ForeignKey("tutor_listings.id", ondelete="CASCADE"),
+        nullable=False
+    )
+    learner_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False
+    )
+    requested_at = db.Column(db.DateTime, nullable=False, default=now)
+    message = db.Column(db.String(500), nullable=False, default="")
+    status = db.Column(db.String(10), nullable=False, default="pending")
+
+    __table_args__ = (
+        db.CheckConstraint("status IN ('pending', 'accepted', 'declined', 'cancelled')"),
+    )
