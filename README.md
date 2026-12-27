@@ -288,6 +288,17 @@ is checked in code there.
   share, stops notifications between them and hides review comments from the person the block is against.
   Lifting it does not bring back what ended.
 - **No-show penalties** (section 3).
+- **Rate limits** ([backend/limits.py](backend/limits.py)), answered with "try again later":
+
+  | Action | Limit |
+  |---|---|
+  | Failed logins | 5 per 15 minutes, per email and IP address together |
+  | Sign-ups | 20 per hour per IP address |
+  | Study plan create or regenerate | 5 per hour and 20 per day per student |
+  | AI study plan calls, whole site | 200 per day; past it, plans are built without new AI text |
+
+  Counts are kept in memory, so they reset on restart. They assume clients connect to Flask directly: behind a
+  reverse proxy every client would share its address.
 - **Privacy:** quiz answers, mastery, progress, credits and study plans are only ever returned to their
   owner. Sessions, with their place and review, go to the two people in them and to admins. Other students
   see a name, a match score with its reasons, and shared free times. The score and reasons are worked out
@@ -434,6 +445,7 @@ backend/
   exchange.py        exchange cycles: proposals, acceptance, dropout
   sessions.py        booking, confirmation, reviews, credits and progress endpoints
   notifications.py   in-app notifications and reminders
+  limits.py          rate limits on logins, sign-ups and study plans
   safety.py          report and block; the admin's reports and users
   api.py             profile, skills, skill tree
   quizzes.py         question review and placement / pre / post / practice quizzes

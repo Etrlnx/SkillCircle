@@ -60,7 +60,7 @@ menu (tick Hindi or Tamil on the profile first).
 - [ ] Have a person review the questions on the Review page; don't use `--approve`.
 - [ ] Use MySQL (`docker compose up -d --wait`), set `SECRET_KEY`, never `--debug`, and never the demo database.
 - [ ] Tell people what is stored and who sees it (README "Trust and safety"), that there is no email
-      verification or login rate limit yet, and how to ask for their data to be deleted (by hand for now).
+      verification yet, and how to ask for their data to be deleted (by hand for now).
 - [ ] Recruit a handful who can teach different things, with overlapping free times.
 - [ ] Run `form-cycles` weekly; check the Admin page for reports and unsettled sessions.
 - [ ] Back up the database, then record the report's measures: relevant recommendations, accepted requests,

@@ -16,6 +16,7 @@ from core.skill_tree import MASTERED
 from .api import load_skills, mastery_of
 from .auth import json_body, login_required
 from .generator import MAX_STEP_TEXT, GenerationError, write_activities
+from .limits import AI_PLAN_CALLS, PLAN_BUILDS, limit, take
 from .matching import ranked_teachers
 from .models import LearningGoal, Skill, StudyPlan, db
 from .sessions import confirmed_sessions, topic_state, utc_now
@@ -74,6 +75,8 @@ def build(user_id, goal_id, hours_per_week, target, old=None, rewrite=False):
                       stuck=s["skill"] in stuck,
                       weak=[by_id[w]["name"] for w in states[s["skill"]]["weak_prerequisites"]]) for s in wanted]
         try:
+            if not take(("ai plan text",), AI_PLAN_CALLS):
+                raise GenerationError("the site's daily limit of AI study plan calls is reached")
             texts = write_activities(by_id[goal_id]["name"], asked)
         except GenerationError as e:
             current_app.logger.warning("%s", e)
@@ -155,6 +158,8 @@ def make_plan():
         abort(400, "choose a target date after today")
     if mastery_of(uid).get(goal_id, 0.0) >= MASTERED:
         abort(409, "you've mastered this topic: teach it to earn credits")
+
+    limit(("plan", uid), PLAN_BUILDS, "you've made too many study plans: try again later")
 
     row = plans_of(uid).get(goal_id)
     plan = build(uid, goal_id, hours, target, old=row and row.plan, rewrite=True)

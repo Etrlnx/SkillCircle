@@ -29,6 +29,7 @@ from core.skill_tree import SkillTree
 from .demo import seed_demo
 from .generator import DIFFICULTIES, clean_question
 from .ledger import backfill_starter_credits
+from .limits import Limiter
 from .models import Question, Skill, SkillPrerequisite, User, db
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -68,6 +69,7 @@ def create_app(test_config=None):
         app.logger.warning("SECRET_KEY not set: using a random key, so logins reset when the server restarts")
 
     db.init_app(app)
+    app.extensions["limiter"] = Limiter()
     with app.app_context():
         # ponytail: create_all, no migrations yet; add Alembic once a deployed database needs schema changes
         db.create_all()

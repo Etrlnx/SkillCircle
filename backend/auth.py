@@ -10,6 +10,7 @@ from flask import Blueprint, abort, current_app, g, jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from .ledger import give_starter_credits
+from .limits import FAILED_LOGINS, SIGNUPS, give_back, limit
 from .models import StudentProfile, User, UserLanguage, db, now
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
@@ -85,6 +86,8 @@ def signup():
         abort(400, "enter your name")
     if data.get("consent") is not True:
         abort(400, "consent is required to use SkillCircle")
+    # before the duplicate check, so it also slows probing for which emails are registered
+    limit(("signup", request.remote_addr), SIGNUPS, "too many sign-ups from this network: try again in an hour")
     if User.query.filter_by(email=email).first():
         abort(409, "that email is already registered")
 
@@ -101,10 +104,15 @@ def signup():
 @bp.post("/login")
 def login():
     data = json_body()
-    user = User.query.filter_by(email=str(data.get("email", "")).strip().lower()).first()
+    email = str(data.get("email", "")).strip().lower()
+    # counted before the password check, so guesses sent at once can't slip past; a success is given back
+    key = ("login", email[:MAX_EMAIL], request.remote_addr)
+    limit(key, FAILED_LOGINS, "too many failed logins: try again in 15 minutes")
+    user = User.query.filter_by(email=email).first()
     password = data.get("password")
     if user is None or not isinstance(password, str) or not check_password_hash(user.password_hash, password):
         abort(401, "wrong email or password")  # same message either way: don't reveal which accounts exist
+    give_back(key)
     _log_in(user)
     return jsonify(user_json(user))
 
