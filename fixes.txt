@@ -1,0 +1,32 @@
+database:
+teacher group in the db for storing teacher details, progress and ratings, etx
+login with gmail id (preferably a college id)
+whole entire option for logging in as a teacher
+that should also include diff options specific to the teacher
+
+
+ui:
+entire ui needs reworking (more attractive and fluid and not minimal at all)
+add time periods to the times of days (specific slots for each 2-hour window) -> make an extra option for the mornings afternoons and evenings)
+skill subsets for learned skills (unified test) more subsets means more questions (depends on the depth needed from each topic)
+Harder and more complex questions for the teacher sign up or skill modification part
+teachers also have the option to learn skills but will only be matched with teachers
+add like a streak system or something that works based on activity that as long as you either teach or learn you get a streak. this streak can appear in your profile and you have the option to make it visible to others or not
+
+
+matching:
+add ratings to the teacher when matching to choose the best of the teachers
+maybe add a streak system or something to make it more immersive
+
+
+pricing:
+pricing model: free to learn from student, pay to learn from teacher; scale payment based on qualification
+add an entire price management system to the project
+modes of payment: credit, debit, UPI
+payments received through the app while logging in
+
+
+leave the skill tree; no need for lightGBM + LambdaRank
+
+check if the qwen model can also work with OCR - they can but with alot of difficulty so let us do the college id verification instead
+there should be an option to run the model using the local ollama qwen model or using a global model like gemini using API keys
