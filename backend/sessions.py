@@ -10,13 +10,14 @@ from flask import Blueprint, abort, g, jsonify
 from core.credits import SPEND_PER_HOUR, expected_hours, is_stuck, swap_is_free
 from core.matching import SLOT_HOURS, slot_of
 from core.skill_tree import MASTERED
+from core.streak import weekly_streak
 from core.teaching import MIN_SESSIONS, learning_gain, teaching_score
 
 from .api import int_in, load_skills, mastery_of
 from .auth import admin_required, json_body, login_required
 from .ledger import balance, has_quizzes, is_settled, paid_sessions, settle
 from .models import (Availability, CreditEntry, ExchangeCycle, ExchangeCycleMember, LearningSession, MatchRequest,
-                     QuizAttempt, Review, SessionMastery, Skill, SkillOffered, db, locked, utc_now)
+                     QuizAttempt, Review, SessionMastery, SharedStreak, Skill, SkillOffered, db, locked, utc_now)
 from .notifications import notify_session
 from .safety import blocked, name_of
 
@@ -33,6 +34,19 @@ def confirmed_sessions(**filters):
     return (LearningSession.query
             .filter_by(status="completed", learner_confirmed=True, teacher_confirmed=True, **filters)
             .order_by(LearningSession.starts_at, LearningSession.id))
+
+
+def streak_of(user_id):
+    """(weeks in a row, whether this week is done), from sessions both people confirmed."""
+    # ponytail: days are read in UTC; 06:00-22:00 IST falls on the same UTC date
+    days = [s.starts_at.date() for role in ("learner_id", "teacher_id")
+            for s in confirmed_sessions(**{role: user_id})]
+    return weekly_streak(days, utc_now().date())
+
+
+def shown_streak(user_id):
+    """The streak length others may see: 0 unless the person chose to share it."""
+    return streak_of(user_id)[0] if db.session.get(SharedStreak, user_id) else 0
 
 
 def topic_state(user_id, skill_id, tree, mastery):
@@ -201,6 +215,29 @@ def progress():
     mastery, tree = mastery_of(uid), load_skills()[1]
     topics |= {k for k, p in mastery.items() if p >= MASTERED}
     return jsonify([topic_state(uid, t, tree, mastery) for t in sorted(topics)])
+
+
+@bp.get("/dashboard")
+@login_required
+def dashboard():
+    """The user's own totals: streak, sessions learned and taught, and how learners rated them."""
+    uid = g.user.id
+    learned = confirmed_sessions(learner_id=uid).all()
+    taught = confirmed_sessions(teacher_id=uid).all()
+    # settled sessions only, as in review_json: a teacher sees a rating once the credits have moved
+    reviews = [db.session.get(Review, s.id) for s in paid_sessions(teacher_id=uid)]
+    ratings = [r.rating for r in reviews if r]
+    upcoming = LearningSession.query.filter(
+        (LearningSession.learner_id == uid) | (LearningSession.teacher_id == uid),
+        LearningSession.status == "scheduled", LearningSession.starts_at > utc_now()).count()
+    streak, this_week = streak_of(uid)
+    return jsonify(
+        streak=streak, active_this_week=this_week, upcoming=upcoming,
+        sessions_learned=len(learned), hours_learned=sum(s.hours for s in learned),
+        sessions_taught=len(taught), hours_taught=sum(s.hours for s in taught),
+        students=len({s.learner_id for s in taught}),
+        rating=sum(ratings) / len(ratings) if ratings else None, rating_count=len(ratings),
+        teacher=bool(taught or SkillOffered.query.filter_by(user_id=uid).first()))
 
 
 @bp.get("/teaching-scores")

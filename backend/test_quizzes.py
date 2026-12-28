@@ -50,49 +50,49 @@ def teach(client, skill):
 
 def test_placement_quiz_unlocks_teaching(app, client):
     signup(client)
-    bank(app, "python_basics", 5)
+    bank(app, "python_basics", 10)
     r = teach(client, "python_basics")
     assert r.status_code == 409 and "quiz" in r.json["error"]        # self-report alone isn't enough
 
     r = ask(client, "placement", skill="python_basics")
     quiz = r.json
-    assert r.status_code == 201 and len(quiz["questions"]) == 5
+    assert r.status_code == 201 and len(quiz["questions"]) == 10
     assert "answer_index" not in quiz["questions"][0] and "explanation" not in quiz["questions"][0]
     assert ask(client, "placement", skill="python_basics").json["id"] == quiz["id"]   # no re-rolling
-    assert answer(client, quiz, [RIGHT] * 4).status_code == 400
-    assert answer(client, quiz, [RIGHT] * 4 + [2]).status_code == 400
+    assert answer(client, quiz, [RIGHT] * 9).status_code == 400
+    assert answer(client, quiz, [RIGHT] * 9 + [2]).status_code == 400
 
-    result = answer(client, quiz, [RIGHT] * 5).json
-    assert result["score"] == 5 and result["mastery"] > 0.85 and "review" not in result
-    assert answer(client, quiz, [RIGHT] * 5).status_code == 409      # counted once
+    result = answer(client, quiz, [RIGHT] * 10).json
+    assert result["score"] == 10 and result["mastery"] > 0.85 and "review" not in result
+    assert answer(client, quiz, [RIGHT] * 10).status_code == 409      # counted once
     assert teach(client, "python_basics").status_code == 200
 
 
 def test_first_answers_by_hand_and_retakes_need_new_questions(app, client):
     signup(client)
-    bank(app, "python_basics", 5)
-    # five wrong from the 0.3 prior: 0.19322 -> 0.17... settles near 0.17, far from mastered
+    bank(app, "python_basics", 10)
+    # ten wrong from the 0.3 prior: 0.19322 -> 0.17... settles near 0.17, far from mastered
     first = ask(client, "placement", skill="python_basics").json
-    assert 0.16 < answer(client, first, [WRONG] * 5).json["mastery"] < 0.19
+    assert 0.16 < answer(client, first, [WRONG] * 10).json["mastery"] < 0.19
     assert ask(client, "placement", skill="python_basics").status_code == 409
-    bank(app, "python_basics", 5)
+    bank(app, "python_basics", 10)
     again = ask(client, "placement", skill="python_basics").json
     assert not ids(first) & ids(again)
 
 
 def test_prerequisites_cap_a_quiz_result(app, client):
     signup(client)
-    bank(app, "pandas", 5)
+    bank(app, "pandas", 10)
     assert take(client, "placement", skill="pandas").json["mastery"] == pytest.approx(0.15)
     assert teach(client, "pandas").status_code == 409
-    bank(app, "python_basics", 5)
+    bank(app, "python_basics", 10)
     take(client, "placement", skill="python_basics")
     assert teach(client, "pandas").status_code == 200                # the full estimate comes back
 
 
 def test_practice_is_not_scored_and_cannot_reveal_an_open_quiz(app, client):
     signup(client)
-    bank(app, "python_basics", 8)
+    bank(app, "python_basics", 13)
     placement = ask(client, "placement", skill="python_basics").json
     practice = ask(client, "practice", skill="python_basics").json
     assert len(practice["questions"]) == 3 and not ids(practice) & ids(placement)
@@ -158,7 +158,7 @@ def test_admin_reviews_the_question_bank(app, client, monkeypatch):
         assert client.put(url, json=bad).status_code == 400
     assert client.put(url, json=dict(status="rejected")).json["status"] == "rejected"
 
-    monkeypatch.setattr(quizzes, "generate_questions", lambda *args: [
+    monkeypatch.setattr(quizzes, "generate_questions", lambda *args, **kwargs: [
         dict(prompt="New?", options=["a", "b"], answer_index=0, explanation="")])
     r = client.post("/api/admin/questions/generate", json=dict(skill="git", difficulty="easy", count=1))
     assert r.status_code == 201 and r.json[0]["status"] == "pending"
@@ -189,7 +189,7 @@ def test_import_questions_command(app, tmp_path):
     with app.app_context():
         assert Question.query.filter_by(status="pending").count() == 350          # a person approves them
         for skill in db.session.scalars(db.select(Skill.id)):
-            assert Question.query.filter_by(skill_id=skill).count() >= 10      # a placement and one retake
+            assert Question.query.filter_by(skill_id=skill).count() >= 10      # one placement's worth
     good = dict(skill="git", difficulty="easy", prompt="New?", options=["a", "b"], answer_index=0)
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps([good, dict(good, prompt="Other?", answer_index=7)]))

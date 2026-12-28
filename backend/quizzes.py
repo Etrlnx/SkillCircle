@@ -20,7 +20,7 @@ from .sessions import finish, locked_session, utc_now
 
 bp = Blueprint("quizzes", __name__, url_prefix="/api")
 
-PLACEMENT_QUESTIONS, PRE_QUESTIONS, POST_QUESTIONS, PRACTICE_QUESTIONS = 5, 3, 5, 5
+PLACEMENT_QUESTIONS, PRE_QUESTIONS, POST_QUESTIONS, PRACTICE_QUESTIONS = 10, 3, 5, 5
 SIZES = dict(placement=PLACEMENT_QUESTIONS, pre=PRE_QUESTIONS, post=POST_QUESTIONS, practice=PRACTICE_QUESTIONS)
 MAX_GENERATE = 10
 STATUSES = ("pending", "approved", "rejected")
@@ -51,7 +51,7 @@ def generate():
     if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= MAX_GENERATE:
         abort(400, f"count must be a whole number from 1 to {MAX_GENERATE}")
     try:
-        drafts = generate_questions(skill.name, difficulty, count)
+        drafts = generate_questions(skill.name, difficulty, count, conceptual=skill.domain != "math")
     except GenerationError as e:
         current_app.logger.warning("%s", e)
         abort(502, str(e))

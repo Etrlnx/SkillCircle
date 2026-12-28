@@ -131,6 +131,7 @@ export default function Matches() {
               <li key={x.teacher_id} className="row">
                 <span>
                   <strong>{x.name}</strong> · {t('match {score}/100', { score: x.score })}
+                  {x.streak > 0 && <span className="muted"> · 🔥 {t('{count}-week streak', { count: x.streak })}</span>}
                   {x.reasons.length > 0 && (
                     <span className="muted"> · {x.reasons.map((r) => t(REASONS[r])).join(', ')}</span>
                   )}

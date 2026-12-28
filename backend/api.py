@@ -5,8 +5,8 @@ from core.bkt import apply_cap
 from core.skill_tree import MASTERED, SkillTree
 
 from .auth import admin_required, json_body, login_required
-from .models import (LANGUAGES, Availability, LearningGoal, Mastery, Skill, SkillOffered, SkillPrerequisite,
-                     StudentProfile, UserLanguage, db)
+from .models import (LANGUAGES, Availability, LearningGoal, Mastery, SharedStreak, Skill, SkillOffered,
+                     SkillPrerequisite, StudentProfile, UserLanguage, db)
 
 bp = Blueprint("api", __name__, url_prefix="/api")
 
@@ -79,6 +79,7 @@ def get_profile():
         placement_needed=sorted(listed - assessed),
         name=profile.name,
         education_level=profile.education_level,
+        show_streak=db.session.get(SharedStreak, uid) is not None,
         languages=[dict(language=l.language) for l in UserLanguage.query.filter_by(user_id=uid)],
         availability=sorted([a.day, a.slot] for a in Availability.query.filter_by(user_id=uid)),
         offered=[dict(skill=o.skill_id, reported_level=o.reported_level) for o in SkillOffered.query.filter_by(user_id=uid)],
@@ -89,7 +90,7 @@ def get_profile():
 @bp.put("/profile")
 @login_required
 def update_profile():
-    """Replace name, education level, languages and availability slots."""
+    """Replace name, education level, languages and availability slots; show_streak only if sent."""
     data = json_body()
     name = str(data.get("name", "")).strip()
     if not name or len(name) > 100:
@@ -110,9 +111,17 @@ def update_profile():
         abort(400, "availability must be a list of [day, slot] pairs")
     slots = {(int_in(d, 0, 6, "day"), int_in(s, 0, 2, "slot")) for d, s in slots}
 
+    show_streak = data.get("show_streak")
+    if show_streak is not None and not isinstance(show_streak, bool):
+        abort(400, "show_streak must be true or false")
+
     uid = g.user.id
     profile = db.session.get(StudentProfile, uid)
     profile.name, profile.education_level = name, education
+    if show_streak is not None:
+        SharedStreak.query.filter_by(user_id=uid).delete()
+        if show_streak:
+            db.session.add(SharedStreak(user_id=uid))
     UserLanguage.query.filter_by(user_id=uid).delete()
     db.session.add_all(UserLanguage(user_id=uid, language=code) for code in codes)
     Availability.query.filter_by(user_id=uid).delete()

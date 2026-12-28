@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { api } from './api.js'
-import { LangContext, LANGUAGES, LOCALES, useT } from './i18n.js'
+import { LangContext, LOCALES, useT } from './i18n.js'
 import Admin from './pages/Admin.jsx'
 import AuthPage from './pages/AuthPage.jsx'
+import Dashboard from './pages/Dashboard.jsx'
 import Home from './pages/Home.jsx'
 import Matches from './pages/Matches.jsx'
 import Notifications from './pages/Notifications.jsx'
@@ -13,6 +14,7 @@ import Review from './pages/Review.jsx'
 import Sessions from './pages/Sessions.jsx'
 import SkillTree from './pages/SkillTree.jsx'
 import StudyPlan from './pages/StudyPlan.jsx'
+import Sidebar from './Sidebar.jsx'
 
 const AuthContext = createContext(null)
 export const useAuth = () => useContext(AuthContext)
@@ -53,41 +55,11 @@ function ThemeToggle() {
   )
 }
 
-function Header({ lang, onLang, unread }) {
-  const t = useT()
-  const { user, setUser } = useAuth()
-  const navigate = useNavigate()
-  async function logout() {
-    await api('/auth/logout', { method: 'POST' })
-    setUser(null)
-    navigate('/login')
-  }
+// The top bar for visitors; logged-in users get the Sidebar instead.
+function Header() {
   return (
     <header className="header">
       <Link className="brand" to="/">SkillCircle</Link>
-      {user && (
-        <>
-          <nav>
-            <NavLink to="/skills">{t('Skill tree')}</NavLink>
-            <NavLink to="/matches">{t('Matches')}</NavLink>
-            <NavLink to="/plan">{t('Study plan')}</NavLink>
-            <NavLink to="/sessions">{t('Sessions')}</NavLink>
-            <NavLink to="/notifications">
-              {t('Notifications')}{unread > 0 && <span className="badge">{unread}</span>}
-            </NavLink>
-            <NavLink to="/profile">{t('Profile')}</NavLink>
-            {user.role === 'admin' && <NavLink to="/admin">{t('Admin')}</NavLink>}
-          </nav>
-          <span className="who">{user.name}{user.role === 'admin' && ` (${t('admin')})`}</span>
-          <button className="link" onClick={logout}>{t('Log out')}</button>
-        </>
-      )}
-      {user?.languages?.length > 0 && (
-        <select className="lang" aria-label={t('Language')} value={lang} onChange={(e) => onLang(e.target.value)}>
-          {Object.entries(LANGUAGES).filter(([code]) => user.languages.includes(code))
-            .map(([code, name]) => <option key={code} value={code}>{name}</option>)}
-        </select>
-      )}
       <ThemeToggle />
     </header>
   )
@@ -128,12 +100,15 @@ export default function App() {
   return (
     <AuthContext.Provider value={{ user, setUser }}>
       <LangContext.Provider value={lang}>
-      <Header lang={lang} onLang={pickLang} unread={unread} />
+      {user
+        ? <Sidebar lang={lang} onLang={pickLang} unread={unread}><ThemeToggle /></Sidebar>
+        : <Header />}
       <main className="page">
         <Routes>
           <Route path="/" element={user ? <Navigate to="/skills" replace /> : <Home />} />
           <Route path="/login" element={user ? <Navigate to="/skills" replace /> : <AuthPage key="login" mode="login" />} />
           <Route path="/signup" element={user ? <Navigate to="/profile" replace /> : <AuthPage key="signup" mode="signup" />} />
+          <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
           <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
           <Route path="/skills" element={<RequireAuth><SkillTree /></RequireAuth>} />
           <Route path="/matches" element={<RequireAuth><Matches /></RequireAuth>} />

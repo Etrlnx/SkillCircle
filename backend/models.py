@@ -73,6 +73,12 @@ class Availability(db.Model):
     __table_args__ = (db.CheckConstraint("day BETWEEN 0 AND 6"), db.CheckConstraint("slot BETWEEN 0 AND 2"))
 
 
+class SharedStreak(db.Model):
+    """Present when the user lets others see their activity streak; hidden without a row."""
+    __tablename__ = "shared_streaks"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+
+
 # ---- skills ---------------------------------------------------------------------------------
 
 class Skill(db.Model):

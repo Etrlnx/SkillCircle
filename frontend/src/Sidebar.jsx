@@ -1,0 +1,94 @@
+import { useState } from 'react'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { api } from './api.js'
+import { useAuth } from './App.jsx'
+import { LANGUAGES, useT } from './i18n.js'
+
+// outline icons on a 24x24 grid, one path each
+const ICONS = {
+  dashboard: 'M3 3h8v8H3zM13 3h8v5h-8zM13 12h8v9h-8zM3 15h8v6H3z',
+  skills: 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4',
+  matches: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.5M18 15a7 7 0 0 1 4 6',
+  plan: 'M10 6h11M10 12h11M10 18h11M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17',
+  sessions: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4',
+  notifications: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
+  profile: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
+  admin: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
+  logout: 'M10 4H4v16h6M16 8l4 4-4 4M20 12H9',
+  panel: 'M3 4h18v16H3zM9 4v16',
+}
+
+const LINKS = [
+  ['/dashboard', 'Dashboard', 'dashboard'],
+  ['/skills', 'Skill tree', 'skills'],
+  ['/matches', 'Matches', 'matches'],
+  ['/plan', 'Study plan', 'plan'],
+  ['/sessions', 'Sessions', 'sessions'],
+  ['/notifications', 'Notifications', 'notifications'],
+  ['/profile', 'Profile', 'profile'],
+]
+
+function Icon({ name }) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={ICONS[name]} />
+    </svg>
+  )
+}
+
+const onPhone = () => matchMedia('(max-width: 600px)').matches
+
+// The header when logged in: names when open, icons only when shrunk. children is the theme toggle.
+export default function Sidebar({ lang, onLang, unread, children }) {
+  const t = useT()
+  const { user, setUser } = useAuth()
+  const navigate = useNavigate()
+  // the choice is remembered; until then phones start shrunk
+  const [open, setOpen] = useState(() => (localStorage.sidebar ? localStorage.sidebar === 'open' : !onPhone()))
+  const toggle = () => {
+    localStorage.sidebar = open ? 'closed' : 'open'
+    setOpen(!open)
+  }
+  async function logout() {
+    await api('/auth/logout', { method: 'POST' })
+    setUser(null)
+    navigate('/login')
+  }
+  const links = user.role === 'admin' ? [...LINKS, ['/admin', 'Admin', 'admin']] : LINKS
+  const label = t(open ? 'Shrink sidebar' : 'Expand sidebar')
+  return (
+    <header className={open ? 'sidebar' : 'sidebar collapsed'}>
+      <div className="sidebar-top">
+        {open && <Link className="brand" to="/">SkillCircle</Link>}
+        <button type="button" className="side-item" onClick={toggle} aria-expanded={open} aria-label={label} title={label}>
+          <Icon name="panel" />
+        </button>
+      </div>
+      <nav>
+        {links.map(([to, name, icon]) => (
+          // on a phone the open sidebar covers the page, so picking a tab shrinks it again
+          <NavLink key={to} to={to} className={({ isActive }) => (isActive ? 'side-item active' : 'side-item')}
+                   title={open ? undefined : t(name)} onClick={() => onPhone() && setOpen(false)}>
+            <Icon name={icon} />
+            <span className="side-label">{t(name)}</span>
+            {to === '/notifications' && unread > 0 && <span className="badge">{unread}</span>}
+          </NavLink>
+        ))}
+      </nav>
+      <div className="sidebar-foot">
+        <span className="who">{user.name}{user.role === 'admin' && ` (${t('admin')})`}</span>
+        {user.languages?.length > 0 && (
+          <select aria-label={t('Language')} value={lang} onChange={(e) => onLang(e.target.value)}>
+            {Object.entries(LANGUAGES).filter(([code]) => user.languages.includes(code))
+              .map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+          </select>
+        )}
+        {children}
+        <button type="button" className="side-item" onClick={logout} title={open ? undefined : t('Log out')}>
+          <Icon name="logout" />
+          <span className="side-label">{t('Log out')}</span>
+        </button>
+      </div>
+    </header>
+  )
+}

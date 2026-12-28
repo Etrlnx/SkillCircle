@@ -351,8 +351,9 @@ not ready is shown which prerequisites to learn first.
 ### 2. Assessment: question bank and Bayesian Knowledge Tracing
 
 - **Quiz generator (AI):** an LLM generates questions per skill and difficulty, with options, answer
-  and explanation. A reviewer approves them into the **question bank**. Quizzes used for scoring
-  come only from the reviewed bank, so before and after quizzes are comparable.
+  and explanation. A reviewer approves them into the **question bank**. Outside the math skills,
+  questions are conceptual, not numerical. Quizzes used for scoring come only from the reviewed bank,
+  so before and after quizzes are comparable.
 - **Placement quiz** when a student adds a skill (to teach or to learn).
 - **Pre- and post-session quiz** (3 and 5 questions) for every session.
 - **BKT** updates P(student knows skill) after each answer. MVP uses fixed parameters per skill
@@ -368,7 +369,7 @@ not ready is shown which prerequisites to learn first.
 
 Self-reported levels are kept for display only; listing a skill to teach requires the quiz.
 
-**Quiz rules.** A placement quiz has 5 questions and starts from a 0.3 prior. Retaking it uses only
+**Quiz rules.** A placement quiz has 10 questions and starts from a 0.3 prior. Retaking it uses only
 questions the student has not been asked before. The pre-quiz closes when the session starts and the
 post-quiz opens when it ends. Scored quizzes show the score, not the answers; practice quizzes show
 answers and explanations and don't change mastery.
