@@ -554,6 +554,17 @@ credits, so the learner can no longer pay.
   share, stops notifications between them and hides review comments from the person the block is against.
   Lifting it does not bring back what ended.
 - **No-show penalties** (section 3).
+- **Rate limits** ([backend/limits.py](backend/limits.py)), answered with "try again later":
+
+  | Action | Limit |
+  |---|---|
+  | Failed logins | 5 per 15 minutes, per email and IP address together |
+  | Sign-ups | 20 per hour per IP address |
+  | Study plan create or regenerate | 5 per hour and 20 per day per student |
+  | AI study plan calls, whole site | 200 per day; past it, plans are built without new AI text |
+
+  Counts are kept in memory, so they reset on restart. Behind a reverse proxy the server must be told the
+  visitor's address, or every client shares the proxy's ([CONTRIBUTING.md](CONTRIBUTING.md#deploying)).
 - **Privacy:** quiz answers, mastery, progress, credits and study plans are only ever returned to their
   owner. Sessions, with their place and review, go to the two people in them and to admins. Other students
   see a name, a match score with its reasons, and shared free times. The score and reasons are worked out
@@ -656,6 +667,7 @@ backend/
   __init__.py        Flask app, config, CLI (seed-skills, import-questions, seed-demo, form-cycles, promote-admin), serves the built frontend
   models.py          database schema
   auth.py            sign-up, login, roles
+  limits.py          rate limits on logins, sign-ups and study plans
   ledger.py          stored credit ledger, settles sessions with core/credits.py
   matching.py        ranked teachers and match requests
   exchange.py        exchange cycles: proposals, acceptance, dropout
