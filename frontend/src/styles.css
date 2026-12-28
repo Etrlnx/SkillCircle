@@ -214,6 +214,15 @@ button.theme-toggle {
   .hero { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; padding-top: 1rem; }
 }
 
+/* phones: centred intro, its text 25% smaller, with more room under the header and the headline */
+@media (max-width: 600px) {
+  .hero { padding-top: 2.5rem; text-align: center; }
+  .hero h1 { margin-bottom: 1.75rem; }
+  .hero p { font-size: 0.75rem; }
+  .hero .lead { font-size: 0.86rem; margin-inline: auto; }
+  .hero .actions { justify-content: center; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .home h1 span { animation: blur-in 0.8s ease-out both; animation-delay: calc(var(--i) * 0.18s); }
   .hero p, .hero .actions { animation: fade-in 0.6s ease-out 0.6s both; }
