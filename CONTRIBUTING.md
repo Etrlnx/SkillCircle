@@ -27,6 +27,14 @@ tools/       repo utilities (index.json builder)
 
 ## Running
 
+Both at once (PowerShell, from the repo root; Ctrl+C stops both):
+
+```powershell
+.\start
+```
+
+Or one terminal each:
+
 ```powershell
 flask --app backend run --debug          # API on :5000
 ```
