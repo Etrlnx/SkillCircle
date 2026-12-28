@@ -17,6 +17,7 @@ import json
 import os
 import secrets
 import sqlite3
+from datetime import timedelta
 from pathlib import Path
 
 import click
@@ -38,6 +39,7 @@ SKILLS_FILE = ROOT / "synthetic" / "skills.json"
 QUESTIONS_FILE = ROOT / "synthetic" / "questions.json"
 FRONTEND_DIST = ROOT / "frontend" / "dist"
 MAX_BODY_BYTES = 1_000_000  # far above any form in the app
+SESSION_IDLE_LIMIT = timedelta(minutes=10)  # README "Trust and safety"; every request restarts it
 
 
 @event.listens_for(Engine, "connect")
@@ -58,6 +60,7 @@ def create_app(test_config=None):
         SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
         SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", f"sqlite:///{ROOT / 'instance' / 'skillcircle.db'}"),
         ALLOWED_EMAIL_SUFFIXES=tuple(s.strip().lower() for s in suffixes.split(",") if s.strip()),
+        PERMANENT_SESSION_LIFETIME=SESSION_IDLE_LIMIT,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1",

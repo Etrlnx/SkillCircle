@@ -571,6 +571,8 @@ credits, so the learner can no longer pay.
 
 - **Sign-up:** email (any valid address for now; limit domains with `ALLOWED_EMAIL_SUFFIXES`; a
   verification email is still to do), with data-use consent.
+- **Staying logged in:** a login survives closing the tab or browser, and ends after 10 minutes with no
+  activity or on logout.
 - **Report:** a student can report anyone they can come across (a listed teacher, or a request, session or
   cycle partner). Admins read and resolve reports; the person reported is not told.
 - **Block:** works both ways and holds on every way of pairing two people: matching, requests, cycles,

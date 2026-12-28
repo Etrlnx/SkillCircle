@@ -65,6 +65,7 @@ def user_json(user):
 def _log_in(user):
     session.clear()  # new session id on login: prevents session fixation
     session["user_id"] = user.id
+    session.permanent = True  # outlives a closed tab or browser, up to PERMANENT_SESSION_LIFETIME of idling
 
 
 @bp.post("/signup")

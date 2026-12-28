@@ -102,6 +102,13 @@ export default function App() {
     api('/auth/me').then(setUser).catch(() => setUser(null))
   }, [])
 
+  // api.js fires this when the login has run out while the page was open
+  useEffect(() => {
+    const expired = () => setUser(null)
+    addEventListener('logged-out', expired)
+    return () => removeEventListener('logged-out', expired)
+  }, [])
+
   // checked on every page change, which is also when due reminders get written
   useEffect(() => {
     if (user && !reading) api('/notifications').then((inbox) => setUnread(inbox.unread)).catch(() => {})

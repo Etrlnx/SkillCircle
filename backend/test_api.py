@@ -1,5 +1,8 @@
 """API tests on a fresh SQLite file seeded with synthetic/skills.json."""
+import time
+
 import pytest
+from itsdangerous import TimestampSigner
 
 from backend import create_app
 from backend.models import Mastery, User, db
@@ -29,6 +32,17 @@ def test_signup_login_logout(client):
     assert client.get("/api/auth/me").status_code == 401
     assert client.post("/api/auth/login", json=dict(email="ASHA@college.ac.in", password="wrong-pass")).status_code == 401
     assert client.post("/api/auth/login", json=dict(email="ASHA@college.ac.in", password="longenough")).status_code == 200
+
+
+def test_login_ends_after_ten_idle_minutes(client, monkeypatch):
+    clock = [time.time()]
+    monkeypatch.setattr(TimestampSigner, "get_timestamp", lambda self: int(clock[0]))
+    assert "Expires=" in signup(client).headers["Set-Cookie"]  # kept when the browser closes
+    for _ in range(2):  # each request restarts the 10 minutes
+        clock[0] += 9 * 60
+        assert client.get("/api/auth/me").status_code == 200
+    clock[0] += 11 * 60
+    assert client.get("/api/auth/me").status_code == 401
 
 
 def test_signup_rules(app, client):
