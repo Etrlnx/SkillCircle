@@ -37,7 +37,7 @@ def test_matches_are_filtered_and_ranked(app):
     # beginner, unscored (30 x .5), level fit 0 (gap 0.95): (15 + 15 + 15 + 10) / 90 = 61; no shared slot: 44
     assert (first["score"], second["score"]) == (61, 44)
     assert first["reasons"] == ["availability", "goal_fit"]   # no sessions yet: attendance isn't a reason
-    assert set(first) == {"teacher_id", "name", "score", "reasons", "mutual"}
+    assert set(first) == {"teacher_id", "name", "score", "reasons", "mutual", "streak"}
 
 
 def taught(app, teacher_id, learner_id, sessions=3):
@@ -155,3 +155,25 @@ def test_teacher_sees_no_mutual_label_when_the_learner_teaches_nothing(app):
     learner.post("/api/match-requests", json=dict(teacher_id=b, skill="pandas"))
     [seen] = teacher.get("/api/match-requests").json
     assert seen["mutual"] == [] and seen["swap"] is None
+
+
+def test_streak_is_shared_only_on_request_and_the_dashboard_counts_sessions(app):
+    learner, lee = person(app, "lee", wants=["pandas"])
+    teacher, tee = person(app, "tee", teaches=["pandas"])
+    taught(app, tee, lee)
+    with app.app_context():
+        for s in LearningSession.query:  # all this week
+            s.starts_at = datetime.now()
+        db.session.commit()
+    mine = teacher.get("/api/dashboard").json
+    assert (mine["streak"], mine["sessions_taught"], mine["students"], mine["teacher"]) == (1, 3, 1, True)
+    assert learner.get("/api/dashboard").json["sessions_learned"] == 3
+
+    seen = lambda: learner.get("/api/matches").json[0]["teachers"][0]["streak"]
+    assert seen() == 0  # hidden until shared
+    body = dict(name="tee", languages=[dict(language="english")])
+    assert teacher.put("/api/profile", json=dict(body, show_streak=True)).json["show_streak"] is True
+    assert seen() == 1
+    assert teacher.put("/api/profile", json=body).json["show_streak"] is True  # left alone when not sent
+    teacher.put("/api/profile", json=dict(body, show_streak=False))
+    assert seen() == 0

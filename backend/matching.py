@@ -16,7 +16,7 @@ from .models import (ExchangeCycle, ExchangeCycleMember, LearningGoal, LearningS
                      SkillOffered, UserLanguage, db, locked, now)
 from .notifications import notify
 from .safety import blocked, name_of
-from .sessions import OUTCOMES, active_swap, booking_block, confirmed_sessions, slots_of, teaching_record
+from .sessions import OUTCOMES, active_swap, booking_block, confirmed_sessions, shown_streak, slots_of, teaching_record
 
 bp = Blueprint("matching", __name__, url_prefix="/api")
 
@@ -78,7 +78,8 @@ def ranked_teachers(learner_id, goal):
         shown = {k: v for k, v in factors.items() if not unproven.get(k)}
         # factor values stay on the server: they would reveal the teacher's mastery
         teachers.append(dict(teacher_id=uid, name=name_of(uid), score=round(match_score(factors, beginner)),
-                             reasons=top_reasons(shown, beginner), mutual=mutual_skills(learner_id, uid)))
+                             reasons=top_reasons(shown, beginner), mutual=mutual_skills(learner_id, uid),
+                             streak=shown_streak(uid)))  # 0 unless the teacher shares it
     return sorted(teachers, key=lambda t: (-t["score"], t["teacher_id"]))
 
 
