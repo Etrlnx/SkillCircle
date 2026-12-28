@@ -20,6 +20,7 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
+html { scrollbar-width: none; } /* no page scrollbar; wheel, touch and keys still scroll */
 body { margin: 0; }
 h1 { font-size: 1.4rem; margin: 0 0 1rem; }
 h2 { font-size: 1.15rem; margin: 0; }
