@@ -11,3 +11,5 @@ instance/
 frontend/node_modules/
 frontend/dist/
 doubts.txt
+fixes.txt
+PLAN.md
