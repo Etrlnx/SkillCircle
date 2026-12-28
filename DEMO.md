@@ -1,7 +1,7 @@
 # SkillCircle — MVP demo script
 
-About 10 minutes, from a fresh clone to every MVP feature. Needs Python 3.10+ and Node 20+. No Docker:
-the demo uses its own throwaway SQLite file, so it can't touch your real database.
+About 10 minutes, from a fresh clone to every MVP feature. Needs Python 3.10+ and Node 20+.
+The demo uses its own throwaway SQLite file, so it can't touch your real database.
 
 ## 1. Set up (once)
 
@@ -48,7 +48,7 @@ To start over, stop the server, delete `instance/demo.db*` and seed again.
 | 6 | chitra | **Sessions**: **Confirm** "It took place". "Credits you can spend" is now 4.25 for Chitra and 2 for Asha | Two-sided confirmation and the credit rules (3 − 1; 3 + 1 × 1.25) |
 | 7 | terminal | In a second terminal (activate `.venv`): `$env:DATABASE_URL = "sqlite:///demo.db"; flask --app backend form-cycles` prints `1 cycles proposed` | Weekly cycle batch |
 | 8 | chitra, dev, esha | **Matches** → Swaps: each **Accept**. Chitra teaches Esha Git, Esha teaches Dev Linear Algebra, Dev teaches Chitra Statistics | 3-person exchange |
-| 9 | asha | **Study plan**: goal Machine Learning, 6 hours a week, a date some months away | Prerequisite-ordered plan with hours, dates and a peer per step. Without Claude credentials the activity text is empty and the page says so |
+| 9 | asha | **Study plan**: goal Machine Learning, 6 hours a week, a date some months away | Prerequisite-ordered plan with hours, dates and a peer per step. Without Ollama running the activity text is empty and the page says so |
 | 10 | asha, then admin | Asha: on **Matches**, **Report** Chitra, **Send report**. Admin: **Admin** → the report → **Mark resolved**; unsettled sessions and question review are on the same page | Trust and safety |
 
 Also worth a click: the light/dark switch, **Notifications** (requests and cycle invitations) and the language
@@ -58,9 +58,10 @@ menu (tick Hindi or Tamil on the profile first).
 
 - [ ] Decide the starter credits (README "Data strategy": 3 blocks about a fifth of synthetic bookings, 6 blocks few).
 - [ ] Have a person review the questions on the Review page; don't use `--approve`.
-- [ ] Use MySQL (`docker compose up -d --wait`), set `SECRET_KEY`, never `--debug`, and never the demo database.
+- [ ] Set `SECRET_KEY`, never `--debug`, and never the demo database.
+      To put it online, follow [CONTRIBUTING.md](CONTRIBUTING.md#deploying).
 - [ ] Tell people what is stored and who sees it (README "Trust and safety"), that there is no email
-      verification or login rate limit yet, and how to ask for their data to be deleted (by hand for now).
+      verification yet, and how to ask for their data to be deleted (by hand for now).
 - [ ] Recruit a handful who can teach different things, with overlapping free times.
 - [ ] Run `form-cycles` weekly; check the Admin page for reports and unsettled sessions.
 - [ ] Back up the database, then record the report's measures: relevant recommendations, accepted requests,

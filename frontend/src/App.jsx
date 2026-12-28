@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api.js'
 import { LangContext, LANGUAGES, LOCALES, useT } from './i18n.js'
 import Admin from './pages/Admin.jsx'
 import AuthPage from './pages/AuthPage.jsx'
+import Home from './pages/Home.jsx'
 import Matches from './pages/Matches.jsx'
 import Notifications from './pages/Notifications.jsx'
 import Profile from './pages/Profile.jsx'
@@ -63,7 +64,7 @@ function Header({ lang, onLang, unread }) {
   }
   return (
     <header className="header">
-      <span className="brand">SkillCircle</span>
+      <Link className="brand" to="/">SkillCircle</Link>
       {user && (
         <>
           <nav>
@@ -102,6 +103,13 @@ export default function App() {
     api('/auth/me').then(setUser).catch(() => setUser(null))
   }, [])
 
+  // api.js fires this when the login has run out while the page was open
+  useEffect(() => {
+    const expired = () => setUser(null)
+    addEventListener('logged-out', expired)
+    return () => removeEventListener('logged-out', expired)
+  }, [])
+
   // checked on every page change, which is also when due reminders get written
   useEffect(() => {
     if (user && !reading) api('/notifications').then((inbox) => setUnread(inbox.unread)).catch(() => {})
@@ -123,6 +131,7 @@ export default function App() {
       <Header lang={lang} onLang={pickLang} unread={unread} />
       <main className="page">
         <Routes>
+          <Route path="/" element={user ? <Navigate to="/skills" replace /> : <Home />} />
           <Route path="/login" element={user ? <Navigate to="/skills" replace /> : <AuthPage key="login" mode="login" />} />
           <Route path="/signup" element={user ? <Navigate to="/profile" replace /> : <AuthPage key="signup" mode="signup" />} />
           <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
@@ -134,7 +143,7 @@ export default function App() {
           <Route path="/admin" element={user?.role === 'admin' ? <Admin /> : <Navigate to="/skills" replace />} />
           <Route path="/quiz/:kind" element={<RequireAuth><Quiz key={location.key} /></RequireAuth>} />
           <Route path="/review" element={user?.role === 'admin' ? <Review /> : <Navigate to="/skills" replace />} />
-          <Route path="*" element={<Navigate to={user ? '/skills' : '/login'} replace />} />
+          <Route path="*" element={<Navigate to={user ? '/skills' : '/'} replace />} />
         </Routes>
       </main>
       </LangContext.Provider>

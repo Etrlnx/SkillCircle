@@ -13,8 +13,8 @@ from backend.test_sessions import MORNINGS, book, confirm, people, start
 
 
 @pytest.fixture(autouse=True)
-def no_claude(monkeypatch):
-    """Study plan text comes from Claude: tests must never call it."""
+def no_llm(monkeypatch):
+    """Study plan text comes from the LLM: tests must never call it."""
     monkeypatch.setattr(plans, "write_activities", lambda goal, steps: {})
 
 

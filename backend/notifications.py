@@ -9,7 +9,7 @@ from flask import Blueprint, g, jsonify
 
 from .auth import login_required
 from .ledger import is_settled
-from .models import LearningSession, Notification, User, db, utc_now
+from .models import LearningSession, Notification, User, db, locked, utc_now
 from .safety import blocked, name_of
 
 bp = Blueprint("notifications", __name__, url_prefix="/api/notifications")
@@ -36,7 +36,7 @@ def notify_session(user_id, kind, s):
 
 def add_reminders(user_id):
     """Write the reminders now due: a session starting within a day, and a finished one not yet confirmed."""
-    db.session.get(User, user_id, with_for_update=True)  # the header and the page ask at once: write each once
+    locked(User, user_id)  # the header and the page ask at once: write each once
     sent = {(n.kind, n.payload.get("session_id"))
             for n in Notification.query.filter(Notification.user_id == user_id, Notification.kind.in_(REMINDERS))}
     now = utc_now()

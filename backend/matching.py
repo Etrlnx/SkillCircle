@@ -13,7 +13,7 @@ from core.matching import (availability_overlap, eligible, goal_fit, is_beginner
 from .api import mastery_of
 from .auth import json_body, login_required
 from .models import (ExchangeCycle, ExchangeCycleMember, LearningGoal, LearningSession, MatchRequest, Skill,
-                     SkillOffered, UserLanguage, db, now)
+                     SkillOffered, UserLanguage, db, locked, now)
 from .notifications import notify
 from .safety import blocked, name_of
 from .sessions import OUTCOMES, active_swap, booking_block, confirmed_sessions, slots_of, teaching_record
@@ -161,9 +161,9 @@ def send_request():
     teacher_id, skill_id = data.get("teacher_id"), data.get("skill")
     if not isinstance(teacher_id, int) or not isinstance(skill_id, str):
         abort(400, "choose a teacher and a skill")
-    check_still_matches(teacher_id, g.user.id, skill_id)  # also rejects yourself: MySQL has no CHECK for it
+    check_still_matches(teacher_id, g.user.id, skill_id)  # also rejects yourself
     same = MatchRequest.query.filter_by(learner_id=g.user.id, teacher_id=teacher_id, skill_id=skill_id)
-    # ponytail: two simultaneous sends could both get in; a partial unique index is not portable to MySQL
+    # ponytail: two simultaneous sends could both get in; a partial unique index would stop that
     if same.filter(MatchRequest.status.in_(OPEN)).first():
         abort(409, "you already have an open request with this teacher")
     r = MatchRequest(learner_id=g.user.id, teacher_id=teacher_id, skill_id=skill_id)
@@ -179,7 +179,7 @@ def answer_request(request_id, action):
     """The teacher accepts or declines a pending request. The learner may cancel it while pending;
     either person may cancel once it is accepted."""
     uid = g.user.id
-    r = db.session.get(MatchRequest, request_id, with_for_update=True)
+    r = locked(MatchRequest, request_id)
     if r is None or uid not in (r.learner_id, r.teacher_id):
         abort(404, "no such request")
     if action == "cancel":

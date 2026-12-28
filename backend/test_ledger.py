@@ -3,7 +3,6 @@
 books() checks the invariants after each flow: a balance is the sum of its entries, a session is charged or
 penalised once, and swaps move nothing but no-show penalties (README "Credits and learning hours").
 """
-import os
 import threading
 import time
 from collections import Counter
@@ -175,11 +174,7 @@ def test_a_penalty_can_leave_a_reserved_session_unpayable(app):
     books(app, learner, teacher)
 
 
-# ---- two requests at once: needs MySQL's row locks --------------------------------------------
-
-mysql_only = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL", "").startswith("mysql"),
-                                reason="needs MySQL row locks (set TEST_DATABASE_URL)")
-
+# ---- two requests at once --------------------------------------------
 
 def at_once(monkeypatch, *calls):
     """Run the requests together, with settling slowed so that they overlap; returns their responses."""
@@ -200,7 +195,6 @@ def at_once(monkeypatch, *calls):
     return results
 
 
-@mysql_only
 def test_two_sessions_settling_at_once_cannot_beat_the_weekly_cap(app, monkeypatch):
     first, teacher, _, b = people(app)
     learners = [first] + [another_learner(app, b, name) for name in ("two", "three", "four")]
@@ -216,7 +210,6 @@ def test_two_sessions_settling_at_once_cannot_beat_the_weekly_cap(app, monkeypat
     books(app, teacher, *learners)
 
 
-@mysql_only
 def test_two_admins_resolving_at_once_settle_a_session_once(app, monkeypatch):
     learner, teacher, _, b = people(app)
     make_admin(app)

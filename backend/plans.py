@@ -1,6 +1,6 @@
 """Study plan endpoints (M9, README "AI tools").
 
-The plan's steps, hours and dates come from the rules (core/plan.py); Claude only writes each step's practice
+The plan's steps, hours and dates come from the rules (core/plan.py); the LLM only writes each step's practice
 activities and revision suggestions, so a plan still works without it. The recommended peer and the stuck flags
 are worked out each time the plan is read. A plan is rebuilt when the learner is newly stuck on one of its steps.
 Text the learner has edited is never replaced.
@@ -16,8 +16,9 @@ from core.skill_tree import MASTERED
 from .api import load_skills, mastery_of
 from .auth import json_body, login_required
 from .generator import MAX_STEP_TEXT, GenerationError, write_activities
+from .limits import AI_PLAN_CALLS, PLAN_BUILDS, limit, take
 from .matching import ranked_teachers
-from .models import LearningGoal, Skill, StudyPlan, db
+from .models import LearningGoal, Skill, StudyPlan, db, locked
 from .sessions import confirmed_sessions, topic_state, utc_now
 
 bp = Blueprint("plans", __name__, url_prefix="/api/study-plans")
@@ -46,7 +47,7 @@ def stuck_steps(user_id, goal_id):
 def build(user_id, goal_id, hours_per_week, target, old=None, rewrite=False):
     """The plan to store. old: the plan it replaces, whose text is carried over.
 
-    Claude writes text for steps that have none, for a newly stuck step and its weak prerequisites, and
+    The LLM writes text for steps that have none, for a newly stuck step and its weak prerequisites, and
     with rewrite for every step; never for a step the learner has edited.
     """
     skills, tree = load_skills()
@@ -74,6 +75,8 @@ def build(user_id, goal_id, hours_per_week, target, old=None, rewrite=False):
                       stuck=s["skill"] in stuck,
                       weak=[by_id[w]["name"] for w in states[s["skill"]]["weak_prerequisites"]]) for s in wanted]
         try:
+            if not take(("ai plan text",), AI_PLAN_CALLS):
+                raise GenerationError("the site's daily limit of AI study plan calls is reached")
             texts = write_activities(by_id[goal_id]["name"], asked)
         except GenerationError as e:
             current_app.logger.warning("%s", e)
@@ -85,8 +88,8 @@ def build(user_id, goal_id, hours_per_week, target, old=None, rewrite=False):
 
 
 def replace(row, plan):
-    """Store a rebuilt plan, keeping any edit saved while Claude was writing."""
-    db.session.refresh(row, with_for_update=True)
+    """Store a rebuilt plan, keeping any edit saved while the LLM was writing."""
+    locked(StudyPlan, row.id)  # reloads row
     mine = {s["skill"]: s for s in row.plan["steps"] if s["edited"]}
     for step in plan["steps"]:
         if step["skill"] in mine:
@@ -132,7 +135,7 @@ def list_plans():
     plans = plans_of(g.user.id).values()
     for row in plans:
         refresh_if_stuck(row)
-        db.session.commit()  # per plan, so no row stays locked while Claude writes the next one
+        db.session.commit()  # per plan, so no row stays locked while the LLM writes the next one
     return jsonify([plan_json(row) for row in plans])
 
 
@@ -156,6 +159,8 @@ def make_plan():
     if mastery_of(uid).get(goal_id, 0.0) >= MASTERED:
         abort(409, "you've mastered this topic: teach it to earn credits")
 
+    limit(("plan", uid), PLAN_BUILDS, "you've made too many study plans: try again later")
+
     row = plans_of(uid).get(goal_id)
     plan = build(uid, goal_id, hours, target, old=row and row.plan, rewrite=True)
     status = 200 if row else 201
@@ -172,9 +177,9 @@ def make_plan():
 @bp.put("/<int:plan_id>/steps/<skill_id>")
 @login_required
 def edit_step(plan_id, skill_id):
-    """Save the learner's own activities and revision notes; clearing both hands the step back to Claude."""
+    """Save the learner's own activities and revision notes; clearing both hands the step back to the LLM."""
     data = json_body()
-    row = db.session.get(StudyPlan, plan_id, with_for_update=True)
+    row = locked(StudyPlan, plan_id)
     if row is None or row.user_id != g.user.id:
         abort(404, "no such study plan")
     texts = {k: data.get(k) for k in TEXT}

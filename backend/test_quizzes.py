@@ -1,6 +1,5 @@
 """M4 API tests: question review, placement / pre / post / practice quizzes, mastery and teaching."""
 import json
-from types import SimpleNamespace
 
 import pytest
 
@@ -168,10 +167,9 @@ def test_admin_reviews_the_question_bank(app, client, monkeypatch):
         assert client.post("/api/admin/questions/generate", json=bad).status_code == 400
 
 
-def fake_llm(questions, stop_reason="end_turn"):
-    block = SimpleNamespace(type="text", text=json.dumps(dict(questions=questions)))
-    response = SimpleNamespace(stop_reason=stop_reason, content=[block])
-    return SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=lambda **kwargs: response)))
+def fake_llm(questions, done_reason="stop"):
+    reply = dict(done_reason=done_reason, message=dict(content=json.dumps(dict(questions=questions))))
+    return lambda body: reply
 
 
 def test_generator_keeps_only_usable_questions():
@@ -180,29 +178,27 @@ def test_generator_keeps_only_usable_questions():
     assert generate_questions("Git", "easy", 2, client=fake_llm([bad, good])) == [good]
     with pytest.raises(GenerationError):
         generate_questions("Git", "easy", 1, client=fake_llm([bad]))
-    with pytest.raises(GenerationError, match="refusal"):
-        generate_questions("Git", "easy", 1, client=fake_llm([good], stop_reason="refusal"))
+    with pytest.raises(GenerationError, match="length"):
+        generate_questions("Git", "easy", 1, client=fake_llm([good], done_reason="length"))
 
 
 def test_import_questions_command(app, tmp_path):
     run = app.test_cli_runner().invoke
-    assert "190 questions added" in run(args=["import-questions"]).output
+    assert "350 questions added" in run(args=["import-questions"]).output
     assert "0 questions added" in run(args=["import-questions"]).output          # re-running is safe
     with app.app_context():
-        assert Question.query.filter_by(status="pending").count() == 190          # a person approves them
-        for skill in ("python_basics", "pandas", "git"):
-            assert Question.query.filter_by(skill_id=skill).count() == 10       # enough for one retake
+        assert Question.query.filter_by(status="pending").count() == 350          # a person approves them
         for skill in db.session.scalars(db.select(Skill.id)):
-            assert Question.query.filter_by(skill_id=skill).count() >= 5       # every skill can be placed
+            assert Question.query.filter_by(skill_id=skill).count() >= 10      # a placement and one retake
     good = dict(skill="git", difficulty="easy", prompt="New?", options=["a", "b"], answer_index=0)
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps([good, dict(good, prompt="Other?", answer_index=7)]))
     result = run(args=["import-questions", "--file", str(bad)])
     assert result.exit_code == 1 and "question 2" in result.output
     with app.app_context():
-        assert Question.query.count() == 190                                    # nothing half-written
+        assert Question.query.count() == 350                                    # nothing half-written
         db.session.get(Question, 1).status = "rejected"
         db.session.commit()
-    assert "189 pending questions approved" in run(args=["import-questions", "--approve"]).output
+    assert "349 pending questions approved" in run(args=["import-questions", "--approve"]).output
     with app.app_context():
         assert db.session.get(Question, 1).status == "rejected"                  # a reviewer's no stands

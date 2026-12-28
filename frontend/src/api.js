@@ -8,6 +8,7 @@ export async function api(path, { method = 'GET', body } = {}) {
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
+    if (res.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event('logged-out'))
     const error = new Error(data.error || `Request failed (${res.status})`)
     error.status = res.status
     throw error

@@ -20,6 +20,7 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
+html { scrollbar-width: none; } /* no page scrollbar; wheel, touch and keys still scroll */
 body { margin: 0; }
 h1 { font-size: 1.4rem; margin: 0 0 1rem; }
 h2 { font-size: 1.15rem; margin: 0; }
@@ -29,7 +30,7 @@ h3 { font-size: 0.95rem; margin: 1.2rem 0 0.4rem; }
   display: flex; align-items: center; gap: 1.5rem;
   padding: 0.75rem 1.5rem; background: var(--card); border-bottom: 1px solid var(--line);
 }
-.brand { font-weight: 700; color: var(--accent); }
+.brand { font-weight: 700; color: var(--accent); text-decoration: none; }
 .header nav { display: flex; gap: 1rem; flex: 1; }
 .header nav a { color: var(--muted); text-decoration: none; padding: 0.25rem 0; }
 .header nav a.active { color: var(--ink); border-bottom: 2px solid var(--accent); }
@@ -163,3 +164,82 @@ button.theme-toggle {
   .tree-page { grid-template-columns: minmax(0, 1fr); }
   .detail { position: static; }
 }
+
+/* homepage */
+.home { max-width: 960px; margin: 0 auto; }
+.page:has(> .home) { overflow-x: clip; } /* the drifting glow must not add a sideways scrollbar */
+.home section + section { margin-top: 4rem; }
+.home h2 { font-size: 1.5rem; margin-bottom: 1.25rem; }
+.hero { display: grid; grid-template-columns: 1.15fr 1fr; gap: 3rem; align-items: center; min-height: 70dvh; position: relative; isolation: isolate; }
+.hero::before { /* slow glow behind the hero (React Bits "Aurora") */
+  content: ''; position: absolute; inset: 0; z-index: -1; filter: blur(50px);
+  background: radial-gradient(40% 50% at 75% 40%, var(--accent-soft), transparent 70%),
+              radial-gradient(35% 45% at 20% 70%, var(--accent-soft), transparent 70%);
+}
+.home h1 { font-size: clamp(2.5rem, 7vw, 4.25rem); line-height: 1.05; letter-spacing: -0.03em; margin-bottom: 1.25rem; }
+.home h1 span { display: inline-block; white-space: pre; }
+.lead { font-size: 1.15rem; line-height: 1.6; color: var(--muted); max-width: 34rem; }
+.rotating { display: inline-block; color: var(--accent); }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.5rem 0 1rem; }
+.actions.center { justify-content: center; margin-top: 2.5rem; }
+.btn { position: relative; overflow: hidden; padding: 0.7rem 1.4rem; border-radius: 6px; background: #1f6feb; color: #fff; text-decoration: none; }
+.btn.secondary { background: var(--accent-soft); color: var(--accent); }
+.btn::after { /* shine that crosses the button on hover */
+  content: ''; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(110deg, transparent 30%, #ffffff59 50%, transparent 70%);
+}
+.btn:hover::after, .btn:focus-visible::after { transform: translateX(100%); transition: transform 0.6s; }
+
+.circle { margin: 0; text-align: center; }
+.circle svg { width: 100%; max-width: 360px; }
+.circle .flow { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 6; }
+.circle marker path { fill: var(--accent); }
+.circle .peer circle { fill: var(--card); stroke: var(--edge); stroke-width: 1.5; }
+.circle text { text-anchor: middle; font-size: 14px; font-weight: 600; fill: var(--ink); }
+.circle text.sub { font-size: 12px; font-weight: 400; fill: var(--muted); }
+
+.uses, .how { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; padding: 0; margin: 0; }
+.uses { list-style: none; }
+.spot {
+  height: 100%; padding: 1.25rem; border: 1px solid var(--line); border-radius: 8px; position: relative;
+  background: var(--card); transition: transform 0.2s, border-color 0.2s;
+}
+.spot:hover { background-image: radial-gradient(220px circle at var(--x, 50%) var(--y, 0), var(--accent-soft), transparent); border-color: var(--accent); transform: translateY(-3px); }
+.spot h3, .how h3 { font-size: 1.05rem; margin: 0 0 0.4rem; }
+.spot p { margin: 0; color: var(--muted); line-height: 1.5; }
+.how { padding-left: 1.2rem; column-gap: 2.5rem; }
+.how li::marker { color: var(--accent); font-weight: 700; }
+
+@media (max-width: 720px) {
+  .hero { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; padding-top: 1rem; }
+}
+
+/* phones: centred intro, its text 25% smaller, with more room under the header and the headline */
+@media (max-width: 600px) {
+  .hero { padding-top: 2.5rem; text-align: center; }
+  .hero h1 { margin-bottom: 1.75rem; }
+  .hero p { font-size: 0.75rem; }
+  .hero .lead { font-size: 0.86rem; margin-inline: auto; }
+  .hero .actions { justify-content: center; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home h1 span { animation: blur-in 0.8s ease-out both; animation-delay: calc(var(--i) * 0.18s); }
+  .hero p, .hero .actions { animation: fade-in 0.6s ease-out 0.6s both; }
+  .rotating { animation: blur-in 0.5s ease-out both; }
+  .circle .peer { transform-box: fill-box; transform-origin: center; animation: pop 0.5s ease-out both; }
+  .circle .peer:nth-of-type(1) { animation-delay: 0.3s; }
+  .circle .peer:nth-of-type(2) { animation-delay: 0.55s; }
+  .circle .peer:nth-of-type(3) { animation-delay: 0.8s; }
+  .circle .flow { animation: flow 1s linear infinite; }
+  .hero::before { animation: drift 9s ease-in-out infinite alternate; }
+  /* reveal on scroll; browsers without scroll-driven animations just show the content */
+  @supports (animation-timeline: view()) {
+    .reveal { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 70%; }
+  }
+}
+@keyframes blur-in { from { opacity: 0; filter: blur(10px); transform: translateY(14px); } }
+@keyframes pop { from { opacity: 0; transform: scale(0.6); } }
+@keyframes flow { to { stroke-dashoffset: -12; } }
+@keyframes drift { to { transform: translate(4%, -6%) scale(1.08); } }
+@keyframes rise { from { opacity: 0; transform: translateY(32px); } }

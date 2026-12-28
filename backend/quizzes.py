@@ -199,7 +199,7 @@ def submit_quiz(quiz_id):
         check_window(s, quiz.kind)
         if QuizAttempt.query.filter_by(session_id=s.id, user_id=g.user.id, kind=quiz.kind).first():
             abort(409, f"you have already taken this {quiz.kind}-quiz")
-    # claiming the quiz locks its row, so a double submit can't count twice
+    # claiming the quiz takes SQLite's write lock, so a double submit can't count twice
     if not Quiz.query.filter_by(id=quiz.id, submitted_at=None).update({"submitted_at": now()}):
         abort(409, "this quiz has already been answered")
 

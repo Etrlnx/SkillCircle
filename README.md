@@ -12,6 +12,8 @@ The project ships in two releases:
 - **v2** — learned models (LambdaRank, fitted BKT) and optimal exchange clearing (ILP), each
   measured against the MVP's rule-based version as its baseline.
 
+**Contents:** [Problem](#problem-statement) · [Releases](#releases-at-a-glance) · [Getting started](#getting-started) · [Architecture](#architecture) · [MVP modules](#mvp-modules) · [v2](#v2-release) · [Evaluation](#evaluation)
+
 ## Problem statement
 
 - **Finding the right peer is hard.** Subject-only matching ignores real skill level, language,
@@ -33,6 +35,306 @@ The project ships in two releases:
 | Credits & hours | Ledger, confirmed learning hours, capped rating multiplier, graduation and stall rules | Learning gain in the multiplier; balances in the ILP fairness objective |
 | Teaching effectiveness | Average learning gain per teacher per topic | Shrinkage for teachers with few sessions; LambdaRank feature |
 | AI tools | Quiz generator; study plan generator that walks the skill tree and names a peer per step | Study plan re-plans as mastery changes |
+
+## Getting started
+
+Setup, layout and coding conventions are in [CONTRIBUTING.md](CONTRIBUTING.md). To see the MVP working with
+demo accounts, follow [DEMO.md](DEMO.md).
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+flask --app backend import-questions
+python -m pytest
+```
+
+Questions load as pending: approve them on the Review page. For local testing only, add `--approve`.
+
+Run the app (two terminals, hot reload):
+
+```powershell
+flask --app backend run --debug
+```
+```powershell
+cd frontend; npm install; npm run dev
+```
+
+Then open http://localhost:5173. Or build the frontend once (`npm run build` in `frontend/`) and
+Flask serves everything at http://localhost:5000.
+
+## Architecture
+
+### Tech stack
+
+| Layer | Choice |
+|---|---|
+| Frontend | React (Vite, React Router) |
+| Backend | Python Flask |
+| Database | SQLite via SQLAlchemy (skill graph as an adjacency table) |
+| MVP logic | Plain Python in `core/`: skill tree (graphlib), BKT update, rule-based score, cycle finding (NetworkX) |
+| v2 ML | LightGBM, pyBKT, PuLP, PyTorch (optional DKT) |
+| LLM | Qwen 3.5 9B, run locally with Ollama: quiz generation, study-plan activities; v2: prerequisite extraction |
+
+### Project workflow
+
+#### From sign-up to booking
+
+```mermaid
+flowchart TD
+    A([Sign up<br/>3 starter credits]) --> B[Profile<br/>languages, availability,<br/>skills to teach and learn]
+    B --> C[Placement quiz<br/>BKT mastery]
+    C --> D{Mastery ≥ 0.85?}
+    D -- Yes --> T[May list the skill to teach]
+    D -- No --> G[Learning goal]
+    G -.->|advice only| R[Readiness check on<br/>prerequisite DAG]
+    G --> P[Study plan]
+    G -->|unless stuck| M[Matching<br/>hard filters + score]
+    T --> M
+    M -.->|a peer per step| P
+    M --> O[One-way or mutual request]
+    M --> X[Exchange cycle<br/>2 or 3 people]
+    O -->|teacher accepts| S[Book session]
+    X -->|all accept| S
+```
+
+#### From session to credits and mastery
+
+```mermaid
+flowchart TD
+    S([Book session]) --> Q1[Pre-quiz] --> L[Session] --> Q2[Post-quiz]
+    Q2 --> H[Both confirm outcome<br/>learner rates]
+    H --> CR[Credits and learning hours]
+    CR --> TS[Teaching score]
+    CR -->|credits to spend| N([Next booking])
+    Q1 --> U[Mastery update]
+    Q2 --> U
+    TS --> M([Next matching])
+    U --> M
+```
+
+### Frontend
+
+A React app. Every page can be shown in English, Hindi or Tamil.
+
+#### Overview
+
+```mermaid
+flowchart TD
+    U([Student or admin]) --> APP[React app<br/>Vite + React Router]
+    APP --> AUTH[Login / sign-up]
+    APP --> ST[Student pages]
+    APP --> AD[Admin pages]
+    AUTH & ST & AD -->|API requests| API[Flask backend]
+```
+
+#### Student pages
+
+```mermaid
+flowchart LR
+    ST[Student pages] --> PR[Profile]
+    ST --> SK[Skill tree]
+    ST --> MA[Matches and<br/>cycle proposals]
+    ST --> SP[Study plan]
+    ST --> QZ[Quizzes]
+    ST --> SE[Sessions]
+    ST --> NO[Notifications]
+```
+
+#### Admin pages
+
+```mermaid
+flowchart LR
+    AD[Admin pages] --> ADM[Admin: reports, sessions,<br/>users, skills]
+    AD --> QR[Question review]
+```
+
+In development the app runs on http://localhost:5173. After `npm run build`, Flask serves it on
+http://localhost:5000.
+
+### Backend
+
+The Flask app registers one module per area in `backend/`. The rules themselves are pure Python in `core/`, with no
+Flask and no database. Arrows show the main dependencies, not every import.
+
+#### Overview
+
+```mermaid
+flowchart TD
+    FE[React app] --> FL[Flask app<br/>backend/__init__.py]
+    FL --> API[API modules<br/>backend/]
+    API --> CORE[Rules<br/>core/]
+    API --> ORM[models.py<br/>SQLAlchemy] --> DB[(SQLite)]
+    API --> GEN[generator.py] --> LLM[[Ollama<br/>qwen3.5:9b]]
+```
+
+Accounts, safety and notifications (`auth.py`, `safety.py`, `notifications.py`) and the rate limits (`limits.py`) sit in
+`backend/` with no rules of their own in `core/`.
+
+#### Skills and quizzes
+
+```mermaid
+flowchart LR
+    subgraph backend
+        AP[api.py<br/>profile, skill tree]
+        QU[quizzes.py]
+        GEN[generator.py]
+    end
+    subgraph core
+        CT[skill_tree.py]
+        CB[bkt.py]
+    end
+    QU --> AP
+    AP --> CT
+    AP --> CB
+    QU --> CB
+    QU --> GEN
+```
+
+#### Matching and exchange
+
+```mermaid
+flowchart LR
+    subgraph backend
+        EX[exchange.py]
+        MT[matching.py]
+        SS[sessions.py]
+    end
+    subgraph core
+        CE[exchange.py<br/>NetworkX]
+        CM[matching.py]
+    end
+    EX --> CE
+    EX --> MT
+    MT --> CM
+    MT --> SS
+```
+
+#### Sessions, credits and teaching score
+
+```mermaid
+flowchart LR
+    subgraph backend
+        SS[sessions.py]
+        LG[ledger.py]
+    end
+    subgraph core
+        CC[credits.py]
+        CTE[teaching.py]
+    end
+    SS --> LG
+    SS --> CC
+    SS --> CTE
+    LG --> CC
+```
+
+#### Study plans
+
+```mermaid
+flowchart LR
+    subgraph backend
+        PL[plans.py]
+        MT[matching.py<br/>peer per step]
+        GEN[generator.py<br/>activity text]
+    end
+    subgraph core
+        CP[plan.py]
+        CT[skill_tree.py]
+    end
+    PL --> CP
+    PL --> CT
+    PL --> MT
+    PL --> GEN
+```
+
+#### v2 upgrades (planned)
+
+```mermaid
+flowchart LR
+    LGB[LightGBM<br/>LambdaRank] -.->|replaces hand-set weights| CM[core/matching.py]
+    BKT2[pyBKT fitted BKT<br/>optional PyTorch DKT] -.->|replaces fixed parameters| CB[core/bkt.py]
+    ILP[PuLP ILP clearing] -.->|replaces greedy selection| CE[core/exchange.py]
+```
+
+### Database (MVP)
+
+SQLite through SQLAlchemy ([backend/models.py](backend/models.py)), with foreign keys and WAL mode on.
+The database is one file, `instance/skillcircle.db`.
+
+`Users` (with role: student/admin) · `StudentProfiles` · `UserLanguages` · `Availability` ·
+`Skills` · `SkillPrerequisites` · `SkillsOffered` · `LearningGoals` · `QuestionBank` ·
+`Quizzes` · `QuizAttempts` · `Mastery` · `MatchRequests` · `ExchangeCycles` · `ExchangeCycleMembers` ·
+`Sessions` (confirmed hours) · `SessionMastery` · `Reviews` · `CreditLedger` · `StudyPlans` · `Notifications` · `Reports` · `Blocks` (safety)
+
+Main relationships, split by area (conceptual; [backend/models.py](backend/models.py) has the exact schema):
+
+#### Accounts and safety
+
+```mermaid
+erDiagram
+    direction LR
+    Users ||--o| StudentProfiles : has
+    Users ||--o{ UserLanguages : speaks
+    Users ||--o{ Availability : sets
+    Users ||--o{ Notifications : receives
+    Users ||--o{ Reports : "files or is named in"
+    Users ||--o{ Blocks : "blocks or is blocked"
+```
+
+#### Skills, goals and study plans
+
+```mermaid
+erDiagram
+    direction LR
+    Skills ||--o{ SkillPrerequisites : requires
+    Users ||--o{ SkillsOffered : teaches
+    Skills ||--o{ SkillsOffered : "offered as"
+    Users ||--o{ LearningGoals : wants
+    Skills ||--o{ LearningGoals : "targeted by"
+    Users ||--o{ StudyPlans : follows
+    Skills ||--o{ StudyPlans : "goal of"
+```
+
+#### Quizzes and mastery
+
+`Users` and `Skills` are also linked to each of `Quizzes`, `QuizAttempts` and `Mastery`.
+
+```mermaid
+erDiagram
+    direction LR
+    Sessions |o--o{ Quizzes : "pre and post"
+    Sessions |o--o{ QuizAttempts : "pre and post"
+    QuestionBank ||--o{ QuizAttempts : "answered in"
+    Skills ||--o{ QuestionBank : "has questions"
+    Skills ||--o{ Mastery : "measured in"
+    Users ||--o{ Mastery : holds
+```
+
+#### Matching and exchange
+
+```mermaid
+erDiagram
+    direction LR
+    Users ||--o{ MatchRequests : "sends or receives"
+    Skills ||--o{ MatchRequests : "requested for"
+    Users ||--o{ ExchangeCycleMembers : joins
+    Skills ||--o{ ExchangeCycleMembers : "taught in"
+    ExchangeCycles ||--|{ ExchangeCycleMembers : contains
+    ExchangeCycles |o--o{ Sessions : "free swap"
+```
+
+#### Sessions and credits
+
+```mermaid
+erDiagram
+    direction LR
+    Users ||--o{ Sessions : "teaches or learns"
+    Skills ||--o{ Sessions : "topic of"
+    Sessions ||--o| Reviews : gets
+    Sessions ||--o| SessionMastery : "before and after"
+    Sessions |o--o{ CreditLedger : settles
+    Users ||--o{ CreditLedger : owns
+```
 
 ## MVP modules
 
@@ -233,7 +535,7 @@ week 11 over 600 students; `python synthetic/evaluate_exchange.py` after generat
 
   The plan is rebuilt the next time it is opened after the learner gets stuck; "Regenerate" rebuilds it at
   any time. **Text the learner has edited is never replaced**; clearing a step's text hands it back to the
-  LLM. Without Claude credentials the plan is still built, with empty activity and revision text. The LLM is
+  LLM. Without Ollama running the plan is still built, with empty activity and revision text. The LLM is
   sent skill names, planned hours and whether the learner is stuck, nothing that identifies them.
 
 ### 8. Sessions, reviews and notifications
@@ -265,22 +567,12 @@ credits, so the learner can no longer pay.
 | **LLM prerequisite extraction** | New skills get prerequisites as JSON, cached; embedding dedup ("JS" = "JavaScript") | Hand-maintained skill tree |
 | **Adaptive study plan** | Re-plans when mastery or stuck status changes | Static plan |
 
-## Database (MVP)
-
-MySQL 8.4 through SQLAlchemy ([backend/models.py](backend/models.py)), run locally with Docker
-([docker-compose.yml](docker-compose.yml)). The tests also run on SQLite, so queries stay standard SQL.
-MySQL allows no CHECK on a column that cascades on delete, so "not your own prerequisite / teacher"
-is checked in code there.
-
-`Users` (with role: student/admin) · `StudentProfiles` · `UserLanguages` · `Availability` ·
-`Skills` · `SkillPrerequisites` · `SkillsOffered` · `LearningGoals` · `QuestionBank` ·
-`QuizAttempts` · `Mastery` · `MatchRequests` · `ExchangeCycles` · `ExchangeCycleMembers` ·
-`Sessions` (confirmed hours) · `Reviews` · `CreditLedger` · `StudyPlans` · `Notifications` · `Reports` · `Blocks` (safety)
-
 ## Trust and safety
 
 - **Sign-up:** email (any valid address for now; limit domains with `ALLOWED_EMAIL_SUFFIXES`; a
   verification email is still to do), with data-use consent.
+- **Staying logged in:** a login survives closing the tab or browser, and ends after 10 minutes with no
+  activity or on logout.
 - **Report:** a student can report anyone they can come across (a listed teacher, or a request, session or
   cycle partner). Admins read and resolve reports; the person reported is not told.
 - **Block:** works both ways and holds on every way of pairing two people: matching, requests, cycles,
@@ -288,6 +580,17 @@ is checked in code there.
   share, stops notifications between them and hides review comments from the person the block is against.
   Lifting it does not bring back what ended.
 - **No-show penalties** (section 3).
+- **Rate limits** ([backend/limits.py](backend/limits.py)), answered with "try again later":
+
+  | Action | Limit |
+  |---|---|
+  | Failed logins | 5 per 15 minutes, per email and IP address together |
+  | Sign-ups | 20 per hour per IP address |
+  | Study plan create or regenerate | 5 per hour and 20 per day per student |
+  | AI study plan calls, whole site | 200 per day; past it, plans are built without new AI text |
+
+  Counts are kept in memory, so they reset on restart. Behind a reverse proxy the server must be told the
+  visitor's address, or every client shares the proxy's ([CONTRIBUTING.md](CONTRIBUTING.md#deploying)).
 - **Privacy:** quiz answers, mastery, progress, credits and study plans are only ever returned to their
   owner. Sessions, with their place and review, go to the two people in them and to admins. Other students
   see a name, a match score with its reasons, and shared free times. The score and reasons are worked out
@@ -326,45 +629,6 @@ reports the economy's health.
 For another seed, give every script the same folder: `generate.py --seed 1 --out synthetic/out/seed1`, then
 `replay_credits.py --out synthetic/out/seed1`. With 6 starter credits, 3-4% of sessions would be blocked
 ([DATA_CARD.md](synthetic/DATA_CARD.md)). M5 was built with 3; the value is still to be decided before the pilot.
-
-## Getting started
-
-Setup, layout and coding conventions are in [CONTRIBUTING.md](CONTRIBUTING.md). To see the MVP working with
-demo accounts, follow [DEMO.md](DEMO.md).
-
-```powershell
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-docker compose up -d --wait
-flask --app backend import-questions
-python -m pytest
-```
-
-Questions load as pending: approve them on the Review page. For local testing only, add `--approve`.
-
-Run the app (two terminals, hot reload):
-
-```powershell
-flask --app backend run --debug
-```
-```powershell
-cd frontend; npm install; npm run dev
-```
-
-Then open http://localhost:5173. Or build the frontend once (`npm run build` in `frontend/`) and
-Flask serves everything at http://localhost:5000.
-
-## Tech stack
-
-| Layer | Choice |
-|---|---|
-| Frontend | React (Vite, React Router) |
-| Backend | Python Flask |
-| Database | MySQL via SQLAlchemy (skill graph as an adjacency table) |
-| MVP logic | Plain Python in `core/`: skill tree (graphlib), BKT update, rule-based score, cycle finding (NetworkX) |
-| v2 ML | LightGBM, pyBKT, PuLP, PyTorch (optional DKT) |
-| LLM | Quiz generation, study-plan activities; v2: prerequisite extraction |
 
 ## Evaluation
 
@@ -429,6 +693,7 @@ backend/
   __init__.py        Flask app, config, CLI (seed-skills, import-questions, seed-demo, form-cycles, promote-admin), serves the built frontend
   models.py          database schema
   auth.py            sign-up, login, roles
+  limits.py          rate limits on logins, sign-ups and study plans
   ledger.py          stored credit ledger, settles sessions with core/credits.py
   matching.py        ranked teachers and match requests
   exchange.py        exchange cycles: proposals, acceptance, dropout
@@ -438,7 +703,7 @@ backend/
   api.py             profile, skills, skill tree
   quizzes.py         question review and placement / pre / post / practice quizzes
   plans.py           study plans: building, editing, regeneration when stuck
-  generator.py       the Claude calls: quiz questions and study plan text
+  generator.py       the LLM calls (local Ollama): quiz questions and study plan text
   demo.py            demo accounts for DEMO.md (seed-demo)
   test_*.py          API tests
 frontend/

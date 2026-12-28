@@ -1,12 +1,15 @@
-"""The Claude calls: quiz questions (M4, README "Assessment") and study plan text (M9, "AI tools").
+"""The LLM calls, to a local Ollama server: quiz questions (M4, README "Assessment") and study plan text (M9, "AI tools").
 
 Generated questions are only drafts: an admin approves them into the bank before any quiz uses them.
 Study plan text is advice the learner can edit; the plan itself is built without it (core/plan.py).
-Credentials come from the environment (ANTHROPIC_API_KEY or an `ant auth login` profile).
+Needs Ollama running on this machine with MODEL pulled. No key, and nothing leaves the machine.
 """
 import json
+import urllib.request
 
-MODEL = "claude-opus-5-6"
+URL = "http://127.0.0.1:11434/api/chat"
+MODEL = "qwen3.5:9b"
+TIMEOUT = 300  # seconds; the first call also loads the model
 DIFFICULTIES = ("easy", "medium", "hard")
 MIN_OPTIONS, MAX_OPTIONS = 2, 6
 
@@ -67,30 +70,26 @@ def clean_question(data):
     return dict(prompt=prompt.strip(), options=options, answer_index=answer, explanation=explanation.strip())
 
 
+def _post(body):
+    """Ollama's reply to a chat request."""
+    request = urllib.request.Request(URL, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        return json.load(response)
+
+
 def _ask(prompt, schema, client):
-    """Claude's answer to the prompt as JSON matching the schema. Raises GenerationError."""
-    if client is None:
-        try:
-            import anthropic
-        except ImportError:
-            raise GenerationError("the anthropic package is not installed: pip install -r requirements.txt")
+    """The model's answer to the prompt as JSON matching the schema. Raises GenerationError."""
+    body = dict(model=MODEL, messages=[{"role": "user", "content": prompt}], format=schema, stream=False,
+                think=False, options={"num_ctx": 8192})  # the default window is too small for a long reply
     try:
-        client = client or anthropic.Anthropic()  # raises on a broken credentials setup
-        response = client.beta.messages.create(
-            model=MODEL,
-            max_tokens=16000,
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",  # a declined request is re-run on another model
-            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema}},
-            messages=[{"role": "user", "content": prompt}],
-        )
-        if response.stop_reason != "end_turn":
-            raise GenerationError(f"the model stopped early ({response.stop_reason}): try again")
-        return json.loads(next(b.text for b in reversed(response.content) if b.type == "text"))
+        response = (client or _post)(body)
+        if response["done_reason"] != "stop":
+            raise GenerationError(f"the model stopped early ({response['done_reason']}): try again")
+        return json.loads(response["message"]["content"])
     except GenerationError:
         raise
-    except Exception as e:  # SDK, credential and network errors; the SDK has already retried
-        raise GenerationError(f"generation failed ({type(e).__name__}: {e})") from e
+    except Exception as e:  # server not running, model not pulled, timeout or a malformed reply
+        raise GenerationError(f"generation failed ({type(e).__name__}: {e}): is Ollama running with {MODEL}?") from e
 
 
 def generate_questions(skill_name, difficulty, count, client=None):

@@ -1,7 +1,6 @@
 """Database schema for the SkillCircle MVP (README "Database").
 
-MySQL through SQLAlchemy; the tests can also run on SQLite, so queries stay standard SQL. Every MVP
-table is defined here, so the schema is reviewed in one place.
+SQLite through SQLAlchemy. Every MVP table is defined here, so the schema is reviewed in one place.
 """
 from datetime import datetime, timezone
 
@@ -28,6 +27,16 @@ def one_of(column, values):
 
 
 # ---- accounts and profiles ------------------------------------------------------------------
+
+def locked(model, ident):
+    """The row, read while holding SQLite's write lock, so two requests can't both act on it.
+
+    SQLite has no row locks and ignores SELECT ... FOR UPDATE. A write that changes nothing takes its
+    one write lock, held until commit. Call this before reading anything the change depends on.
+    """
+    db.session.execute(db.text("UPDATE users SET id = id WHERE 0"))
+    return db.session.get(model, ident, populate_existing=True)
+
 
 class User(db.Model):
     __tablename__ = "users"
@@ -71,7 +80,7 @@ class Skill(db.Model):
     id = db.Column(db.String(50), primary_key=True)  # e.g. "machine_learning"
     name = db.Column(db.String(100), unique=True, nullable=False)
     domain = db.Column(db.String(50), nullable=False)
-    difficulty = db.Column(db.Double, nullable=False)
+    difficulty = db.Column(db.Float, nullable=False)
     __table_args__ = (db.CheckConstraint("difficulty BETWEEN 0 AND 1"),)
 
 
@@ -79,8 +88,7 @@ class SkillPrerequisite(db.Model):
     __tablename__ = "skill_prerequisites"
     skill_id = db.Column(db.String(50), db.ForeignKey("skills.id", ondelete="CASCADE"), primary_key=True)
     prereq_id = db.Column(db.String(50), db.ForeignKey("skills.id", ondelete="CASCADE"), primary_key=True)
-    # MySQL rejects a CHECK on a column that has ON DELETE CASCADE; SkillTree rejects self-loops there
-    __table_args__ = (db.CheckConstraint("skill_id <> prereq_id").ddl_if(dialect="sqlite"),)
+    __table_args__ = (db.CheckConstraint("skill_id <> prereq_id"),)
 
 
 class SkillOffered(db.Model):
@@ -150,7 +158,7 @@ class Mastery(db.Model):
     __tablename__ = "mastery"
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), primary_key=True)
-    p_known = db.Column(db.Double, nullable=False)
+    p_known = db.Column(db.Float, nullable=False)
     updated_at = db.Column(db.DateTime, nullable=False, default=now, onupdate=now)
     __table_args__ = (db.CheckConstraint("p_known BETWEEN 0 AND 1"),)
 
@@ -166,8 +174,7 @@ class MatchRequest(db.Model):
     status = db.Column(db.String(10), nullable=False, default="pending")
     created_at = db.Column(db.DateTime, nullable=False, default=now)
     __table_args__ = (one_of("status", ("pending", "accepted", "declined", "cancelled")),
-                      # not on MySQL (cascading column): M7's match requests must check this in code
-                      db.CheckConstraint("learner_id <> teacher_id").ddl_if(dialect="sqlite"))
+                      db.CheckConstraint("learner_id <> teacher_id"))
 
 
 class ExchangeCycle(db.Model):
@@ -198,7 +205,7 @@ class LearningSession(db.Model):
     teacher_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
     skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False)
     starts_at = db.Column(db.DateTime, nullable=False)
-    hours = db.Column(db.Double, nullable=False)
+    hours = db.Column(db.Float, nullable=False)
     mode = db.Column(db.String(10), nullable=False, default="online")
     location = db.Column(db.String(200), nullable=False, default="")
     status = db.Column(db.String(20), nullable=False, default="scheduled")
@@ -215,8 +222,8 @@ class SessionMastery(db.Model):
     """Learner's mastery when a session was booked and when it was settled (for the stuck rule)."""
     __tablename__ = "session_mastery"
     session_id = db.Column(db.Integer, db.ForeignKey("sessions.id", ondelete="CASCADE"), primary_key=True)
-    before = db.Column(db.Double, nullable=False)
-    after = db.Column(db.Double)
+    before = db.Column(db.Float, nullable=False)
+    after = db.Column(db.Float)
 
 
 class Review(db.Model):
@@ -234,7 +241,7 @@ class CreditEntry(db.Model):
     __tablename__ = "credit_ledger"
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    amount = db.Column(db.Double, nullable=False)
+    amount = db.Column(db.Float, nullable=False)
     reason = db.Column(db.String(10), nullable=False)
     session_id = db.Column(db.Integer, db.ForeignKey("sessions.id"))
     created_at = db.Column(db.DateTime, nullable=False, default=now)
@@ -246,7 +253,7 @@ class StudyPlan(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     goal_skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False)
-    hours_per_week = db.Column(db.Double, nullable=False)
+    hours_per_week = db.Column(db.Float, nullable=False)
     target_date = db.Column(db.Date, nullable=False)
     plan = db.Column(db.JSON, nullable=False)
     created_at = db.Column(db.DateTime, nullable=False, default=now)

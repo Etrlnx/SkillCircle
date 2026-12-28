@@ -12,26 +12,8 @@ pip install -r requirements.txt
 
 **Node 20+** for the React frontend. Check with `node --version`, then run `npm install` in `frontend/`.
 
-**Database**: MySQL 8.4 in Docker. Start Docker Desktop, then:
-
-```powershell
-docker compose up -d --wait
-```
-
-Tables are created and skills seeded on first run. Data lives in a Docker volume and survives restarts.
-Without Docker, install MySQL yourself and set `DATABASE_URL`
-(`mysql+pymysql://user:password@host:3306/name`).
-
-`python -m pytest` needs no database (SQLite in memory). Two tests of simultaneous requests are skipped
-there: they need MySQL's row locks. To run the API tests on MySQL too, create a database whose name ends in
-`_test` (it is wiped), then:
-
-```powershell
-docker exec skillcircle-mysql mysql -uroot -pskillcircle-root -e "CREATE DATABASE skillcircle_test; GRANT ALL ON skillcircle_test.* TO 'skillcircle'@'%'"
-```
-```powershell
-$env:TEST_DATABASE_URL = "mysql+pymysql://skillcircle:skillcircle@127.0.0.1:3306/skillcircle_test"; python -m pytest
-```
+**Database**: nothing to install. SQLite is built into Python; the file is `instance/skillcircle.db`
+(git-ignored), created and seeded with skills on first run. `python -m pytest` uses its own temporary files.
 
 ## Layout
 
@@ -44,6 +26,14 @@ tools/       repo utilities (index.json builder)
 ```
 
 ## Running
+
+Both at once (PowerShell, from the repo root; Ctrl+C stops both):
+
+```powershell
+.\start
+```
+
+Or one terminal each:
 
 ```powershell
 flask --app backend run --debug          # API on :5000
@@ -64,13 +54,44 @@ flask --app backend seed-demo            # demo accounts, on an empty throwaway 
 ```
 
 Environment variables: `SECRET_KEY` (set it outside development, or logins reset on restart),
-`DATABASE_URL`, `ALLOWED_EMAIL_SUFFIXES` (default empty: any domain; e.g. `.ac.in,.edu.in,.edu`).
+`DATABASE_URL`, `ALLOWED_EMAIL_SUFFIXES` (default empty: any domain; e.g. `.ac.in,.edu.in,.edu`),
+`SESSION_COOKIE_SECURE` (`1` on a public server).
 
-The quiz generator and the study plan's activity text call Claude, so the server needs credentials:
-`ant auth login` or set `ANTHROPIC_API_KEY`
-([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)). Everything else works
+The quiz generator and the study plan's activity text call a local model through
+[Ollama](https://ollama.com): keep it running and fetch the model once with `ollama pull qwen3.5:9b`
+(the name is `MODEL` in `backend/generator.py`). No API key is needed. Everything else works
 without them, study plans included (their text is left empty). Tests must never call the API: pass a fake
 client or replace the generator function, as `backend/test_plans.py` does.
+
+## Deploying
+
+The whole app, frontend and API, runs on your own machine, and a Cloudflare Tunnel publishes it at
+`skill.samanyu.dev`. Flask serves the built frontend and `/api` from the same address.
+The machine must be on and awake, or the site is down.
+
+1. In the tunnel, choose **Routes > Add route > Published application**: hostname `skill.samanyu.dev`,
+   service `http://127.0.0.1:5000`. Turn on **Always Use HTTPS** for the domain in Cloudflare.
+2. Build the frontend: `cd frontend; npm ci; npm run build; cd ..`
+3. The site's data lives in `instance/skillcircle.db`, so back that file up. If it holds test or demo accounts,
+   point `DATABASE_URL` at a new file, e.g. `sqlite:///live.db` (also in `instance/`).
+4. Keep a long random `SECRET_KEY` in your user environment (run once, then open a new terminal):
+
+```powershell
+[Environment]::SetEnvironmentVariable("SECRET_KEY", (python -c "import secrets; print(secrets.token_hex(32))"), "User")
+```
+
+5. With the virtual environment active, start the server. Never expose `flask run`, and never use
+   `--debug`: its debugger runs any code a visitor types.
+
+```powershell
+$env:SESSION_COOKIE_SECURE = "1"
+```
+```powershell
+waitress-serve --listen=127.0.0.1:5000 --trusted-proxy=127.0.0.1 --trusted-proxy-headers="x-forwarded-for x-forwarded-proto" --call backend:create_app
+```
+
+The two `--trusted-proxy` options make the rate limits see each visitor's address instead of the tunnel's.
+Run one server process: the limits are counted in memory.
 
 ## Conventions
 
