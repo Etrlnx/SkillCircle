@@ -78,51 +78,75 @@ Flask serves everything at http://localhost:5000.
 
 ### Project workflow
 
+#### From sign-up to booking
+
 ```mermaid
 flowchart TD
     A([Sign up<br/>3 starter credits]) --> B[Profile<br/>languages, availability,<br/>skills to teach and learn]
     B --> C[Placement quiz<br/>BKT mastery]
     C --> D{Mastery ≥ 0.85?}
     D -- Yes --> T[May list the skill to teach]
-    D -- No --> R[Readiness check on<br/>prerequisite DAG]
-    R --> P[Study plan<br/>names a peer per step]
-    R --> M[Matching<br/>hard filters + score]
+    D -- No --> G[Learning goal]
+    G -.->|advice only| R[Readiness check on<br/>prerequisite DAG]
+    G --> P[Study plan]
+    G -->|unless stuck| M[Matching<br/>hard filters + score]
     T --> M
-    M --> O[One-way or mutual match]
-    M --> X[3-person exchange cycle]
-    O --> S[Book session]
-    X --> S
-    S --> Q1[Pre-quiz] --> L[Session] --> Q2[Post-quiz]
+    M -.->|a peer per step| P
+    M --> O[One-way or mutual request]
+    M --> X[Exchange cycle<br/>2 or 3 people]
+    O -->|teacher accepts| S[Book session]
+    X -->|all accept| S
+```
+
+#### From session to credits and mastery
+
+```mermaid
+flowchart TD
+    S([Book session]) --> Q1[Pre-quiz] --> L[Session] --> Q2[Post-quiz]
     Q2 --> H[Both confirm outcome<br/>learner rates]
     H --> CR[Credits and learning hours]
-    Q2 --> U[Mastery and teaching score update]
-    U --> D
+    CR --> TS[Teaching score]
+    CR -->|credits to spend| N([Next booking])
+    Q1 --> U[Mastery update]
+    Q2 --> U
+    TS --> M([Next matching])
     U --> M
-    CR --> S
 ```
 
 ### Frontend
 
+A React app. Every page can be shown in English, Hindi or Tamil.
+
+#### Overview
+
 ```mermaid
-flowchart LR
+flowchart TD
     U([Student or admin]) --> APP[React app<br/>Vite + React Router]
     APP --> AUTH[Login / sign-up]
     APP --> ST[Student pages]
     APP --> AD[Admin pages]
-    APP --- I18N[English / Hindi / Tamil]
+    AUTH & ST & AD -->|API requests| API[Flask backend]
+```
 
-    ST --> PR[Profile]
+#### Student pages
+
+```mermaid
+flowchart LR
+    ST[Student pages] --> PR[Profile]
     ST --> SK[Skill tree]
     ST --> MA[Matches and<br/>cycle proposals]
     ST --> SP[Study plan]
     ST --> QZ[Quizzes]
     ST --> SE[Sessions]
     ST --> NO[Notifications]
+```
 
-    AD --> ADM[Admin: reports, sessions,<br/>users, skills]
+#### Admin pages
+
+```mermaid
+flowchart LR
+    AD[Admin pages] --> ADM[Admin: reports, sessions,<br/>users, skills]
     AD --> QR[Question review]
-
-    AUTH & ST & AD -->|API requests| API[Flask backend]
 ```
 
 In development the app runs on http://localhost:5173. After `npm run build`, Flask serves it on
