@@ -35,7 +35,7 @@ function RotatingSkill() {
 function ExchangeCircle() {
   return (
     <figure className="circle">
-      <svg viewBox="20 10 280 270" role="img" aria-label="Asha teaches Ben Python, Ben teaches Chitra SQL, and Chitra teaches Asha Git.">
+      <svg viewBox="20 10 280 270" role="img" aria-label="Yogesh teaches Adithi Python, Adithi teaches Sam SQL, and Sam teaches Yogesh Git.">
         <defs>
           <marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
             <path d="M0 0L10 5L0 10z" />
@@ -43,7 +43,7 @@ function ExchangeCircle() {
         </defs>
         {['M197.6 56.6A110 110 0 0 1 268.3 179.1', 'M230.7 244.3A110 110 0 0 1 89.3 244.3', 'M51.7 179.1A110 110 0 0 1 122.4 56.6']
           .map((d) => <path key={d} className="flow" d={d} markerEnd="url(#tip)" />)}
-        {[[160, 50, 'Asha', 'Python'], [255, 215, 'Ben', 'SQL'], [65, 215, 'Chitra', 'Git']].map(([x, y, name, skill]) => (
+        {[[160, 50, 'Yogesh', 'Python'], [255, 215, 'Adithi', 'SQL'], [65, 215, 'Sam', 'Git']].map(([x, y, name, skill]) => (
           <g key={name} className="peer">
             <circle cx={x} cy={y} r="35" />
             <text x={x} y={y - 2}>{name}</text>
