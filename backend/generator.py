@@ -13,6 +13,8 @@ TIMEOUT = 300  # seconds; the first call also loads the model
 DIFFICULTIES = ("easy", "medium", "hard")
 MIN_OPTIONS, MAX_OPTIONS = 2, 6
 
+CONCEPTUAL = (" Every question must be conceptual: test why, when or how something works. Do not ask the "
+              "student to calculate, work out what some code or numbers give, or recall a figure.")
 _QUESTION = {
     "type": "object",
     "properties": {
@@ -92,13 +94,13 @@ def _ask(prompt, schema, client):
         raise GenerationError(f"generation failed ({type(e).__name__}: {e}): is Ollama running with {MODEL}?") from e
 
 
-def generate_questions(skill_name, difficulty, count, client=None):
+def generate_questions(skill_name, difficulty, count, client=None, conceptual=True):
     """Up to `count` valid draft questions. Raises GenerationError. `client` is for tests."""
     drafts = _ask(
         f"Write {count} {difficulty} multiple-choice questions that test a college student's knowledge "
         f"of {skill_name}. Each question has 4 options with exactly one correct answer, answer_index "
         "(counting from 0) and a short explanation. Each must be answerable from the text alone, and "
-        "no two may test the same fact.", SCHEMA, client)["questions"]
+        "no two may test the same fact." + (CONCEPTUAL if conceptual else ""), SCHEMA, client)["questions"]
 
     questions = []
     for draft in drafts[:count]:

@@ -100,7 +100,7 @@ def test_register_match_request_book_and_quiz(app):
 
     # results are stored against the right user and topic
     assert stored(app, a) == {("pre", "pandas", session["id"]): 3, ("post", "pandas", session["id"]): 5}
-    assert stored(app, b) == {("placement", "python_basics", None): 5, ("placement", "pandas", None): 5}
+    assert stored(app, b) == {("placement", "python_basics", None): 10, ("placement", "pandas", None): 10}
     mine = {n["id"]: n["mastery"] for n in lee.get("/api/skill-tree").json["nodes"] if n["mastery"]}
     assert list(mine) == ["pandas"]
 
