@@ -45,7 +45,6 @@ demo accounts, follow [DEMO.md](DEMO.md).
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-docker compose up -d --wait
 flask --app backend import-questions
 python -m pytest
 ```
@@ -72,10 +71,10 @@ Flask serves everything at http://localhost:5000.
 |---|---|
 | Frontend | React (Vite, React Router) |
 | Backend | Python Flask |
-| Database | MySQL via SQLAlchemy (skill graph as an adjacency table) |
+| Database | SQLite via SQLAlchemy (skill graph as an adjacency table) |
 | MVP logic | Plain Python in `core/`: skill tree (graphlib), BKT update, rule-based score, cycle finding (NetworkX) |
 | v2 ML | LightGBM, pyBKT, PuLP, PyTorch (optional DKT) |
-| LLM | Quiz generation, study-plan activities; v2: prerequisite extraction |
+| LLM | Qwen 3.5 9B, run locally with Ollama: quiz generation, study-plan activities; v2: prerequisite extraction |
 
 ### Project workflow
 
@@ -131,105 +130,186 @@ http://localhost:5000.
 
 ### Backend
 
+The Flask app registers one module per area in `backend/`. The rules themselves are pure Python in `core/`, with no
+Flask and no database. Arrows show the main dependencies, not every import.
+
+#### Overview
+
 ```mermaid
 flowchart TD
     FE[React app] --> FL[Flask app<br/>backend/__init__.py]
+    FL --> API[API modules<br/>backend/]
+    API --> CORE[Rules<br/>core/]
+    API --> ORM[models.py<br/>SQLAlchemy] --> DB[(SQLite)]
+    API --> GEN[generator.py] --> LLM[[Ollama<br/>qwen3.5:9b]]
+```
 
-    subgraph BE[backend: API layer]
-        AU[auth, safety,<br/>notifications]
-        AP[api: profile,<br/>skill tree]
-        QU[quizzes]
-        MT[matching]
-        EX[exchange]
-        SS[sessions, ledger]
-        PL[plans]
-        GEN[generator]
+Accounts, safety and notifications (`auth.py`, `safety.py`, `notifications.py`) and the rate limits (`limits.py`) sit in
+`backend/` with no rules of their own in `core/`.
+
+#### Skills and quizzes
+
+```mermaid
+flowchart LR
+    subgraph backend
+        AP[api.py<br/>profile, skill tree]
+        QU[quizzes.py]
+        GEN[generator.py]
     end
-
-    subgraph CORE[core: rule-based logic]
-        CT[skill_tree<br/>graphlib]
-        CB[bkt]
-        CM[matching]
-        CTE[teaching]
-        CE[exchange<br/>NetworkX]
-        CC[credits]
-        CP[plan]
+    subgraph core
+        CT[skill_tree.py]
+        CB[bkt.py]
     end
-
-    FL --> BE
+    QU --> AP
     AP --> CT
+    AP --> CB
     QU --> CB
-    MT --> CM
-    MT --> CTE
+    QU --> GEN
+```
+
+#### Matching and exchange
+
+```mermaid
+flowchart LR
+    subgraph backend
+        EX[exchange.py]
+        MT[matching.py]
+        SS[sessions.py]
+    end
+    subgraph core
+        CE[exchange.py<br/>NetworkX]
+        CM[matching.py]
+    end
     EX --> CE
+    EX --> MT
+    MT --> CM
+    MT --> SS
+```
+
+#### Sessions, credits and teaching score
+
+```mermaid
+flowchart LR
+    subgraph backend
+        SS[sessions.py]
+        LG[ledger.py]
+    end
+    subgraph core
+        CC[credits.py]
+        CTE[teaching.py]
+    end
+    SS --> LG
     SS --> CC
+    SS --> CTE
+    LG --> CC
+```
+
+#### Study plans
+
+```mermaid
+flowchart LR
+    subgraph backend
+        PL[plans.py]
+        MT[matching.py<br/>peer per step]
+        GEN[generator.py<br/>activity text]
+    end
+    subgraph core
+        CP[plan.py]
+        CT[skill_tree.py]
+    end
     PL --> CP
     PL --> CT
     PL --> MT
-    QU --> GEN
     PL --> GEN
-    GEN --> LLM[[Claude API]]
-    BE --> ORM[models.py<br/>SQLAlchemy] --> DB[(MySQL 8.4)]
-
-    subgraph V2[v2 upgrades: planned]
-        LGB[LightGBM LambdaRank]
-        BKT2[pyBKT fitted BKT<br/>optional PyTorch DKT]
-        ILP[PuLP ILP clearing]
-    end
-
-    LGB -.->|replaces hand-set weights| CM
-    BKT2 -.->|replaces fixed parameters| CB
-    ILP -.->|replaces greedy selection| CE
 ```
 
-Arrows between modules show the main dependencies, not every import.
+#### v2 upgrades (planned)
+
+```mermaid
+flowchart LR
+    LGB[LightGBM<br/>LambdaRank] -.->|replaces hand-set weights| CM[core/matching.py]
+    BKT2[pyBKT fitted BKT<br/>optional PyTorch DKT] -.->|replaces fixed parameters| CB[core/bkt.py]
+    ILP[PuLP ILP clearing] -.->|replaces greedy selection| CE[core/exchange.py]
+```
 
 ### Database (MVP)
 
-MySQL 8.4 through SQLAlchemy ([backend/models.py](backend/models.py)), run locally with Docker
-([docker-compose.yml](docker-compose.yml)). The tests also run on SQLite, so queries stay standard SQL.
-MySQL allows no CHECK on a column that cascades on delete, so "not your own prerequisite / teacher"
-is checked in code there.
+SQLite through SQLAlchemy ([backend/models.py](backend/models.py)), with foreign keys and WAL mode on.
+The database is one file, `instance/skillcircle.db`.
 
 `Users` (with role: student/admin) · `StudentProfiles` · `UserLanguages` · `Availability` ·
 `Skills` · `SkillPrerequisites` · `SkillsOffered` · `LearningGoals` · `QuestionBank` ·
-`QuizAttempts` · `Mastery` · `MatchRequests` · `ExchangeCycles` · `ExchangeCycleMembers` ·
-`Sessions` (confirmed hours) · `Reviews` · `CreditLedger` · `StudyPlans` · `Notifications` · `Reports` · `Blocks` (safety)
+`Quizzes` · `QuizAttempts` · `Mastery` · `MatchRequests` · `ExchangeCycles` · `ExchangeCycleMembers` ·
+`Sessions` (confirmed hours) · `SessionMastery` · `Reviews` · `CreditLedger` · `StudyPlans` · `Notifications` · `Reports` · `Blocks` (safety)
 
-Main relationships (conceptual; [backend/models.py](backend/models.py) has the exact schema):
+Main relationships, split by area (conceptual; [backend/models.py](backend/models.py) has the exact schema):
+
+#### Accounts and safety
 
 ```mermaid
 erDiagram
+    direction LR
     Users ||--o| StudentProfiles : has
     Users ||--o{ UserLanguages : speaks
     Users ||--o{ Availability : sets
-    Users ||--o{ SkillsOffered : teaches
-    Users ||--o{ LearningGoals : wants
-    Users ||--o{ Mastery : holds
-    Users ||--o{ QuizAttempts : takes
-    Users ||--o{ MatchRequests : "sends or receives"
-    Users ||--o{ ExchangeCycleMembers : joins
-    Users ||--o{ Sessions : "teaches or learns"
-    Users ||--o{ CreditLedger : owns
-    Users ||--o{ StudyPlans : follows
     Users ||--o{ Notifications : receives
     Users ||--o{ Reports : "files or is named in"
     Users ||--o{ Blocks : "blocks or is blocked"
+```
 
-    Skills ||--o{ SkillPrerequisites : "requires / is required by"
+#### Skills, goals and study plans
+
+```mermaid
+erDiagram
+    direction LR
+    Skills ||--o{ SkillPrerequisites : requires
+    Users ||--o{ SkillsOffered : teaches
     Skills ||--o{ SkillsOffered : "offered as"
+    Users ||--o{ LearningGoals : wants
     Skills ||--o{ LearningGoals : "targeted by"
+    Users ||--o{ StudyPlans : follows
+    Skills ||--o{ StudyPlans : "goal of"
+```
+
+#### Quizzes and mastery
+
+`Users` and `Skills` are also linked to each of `Quizzes`, `QuizAttempts` and `Mastery`.
+
+```mermaid
+erDiagram
+    direction LR
+    Sessions |o--o{ Quizzes : "pre and post"
+    Sessions |o--o{ QuizAttempts : "pre and post"
+    QuestionBank ||--o{ QuizAttempts : "answered in"
     Skills ||--o{ QuestionBank : "has questions"
     Skills ||--o{ Mastery : "measured in"
-    Skills ||--o{ QuizAttempts : covers
-    Skills ||--o{ MatchRequests : "requested for"
-    Skills ||--o{ Sessions : "topic of"
-    Skills ||--o{ StudyPlans : "goal of"
+    Users ||--o{ Mastery : holds
+```
 
+#### Matching and exchange
+
+```mermaid
+erDiagram
+    direction LR
+    Users ||--o{ MatchRequests : "sends or receives"
+    Skills ||--o{ MatchRequests : "requested for"
+    Users ||--o{ ExchangeCycleMembers : joins
+    Skills ||--o{ ExchangeCycleMembers : "taught in"
     ExchangeCycles ||--|{ ExchangeCycleMembers : contains
+    ExchangeCycles |o--o{ Sessions : "free swap"
+```
+
+#### Sessions and credits
+
+```mermaid
+erDiagram
+    direction LR
+    Users ||--o{ Sessions : "teaches or learns"
+    Skills ||--o{ Sessions : "topic of"
     Sessions ||--o| Reviews : gets
-    Sessions ||--o{ QuizAttempts : "pre and post"
-    Sessions ||--o{ CreditLedger : settles
+    Sessions ||--o| SessionMastery : "before and after"
+    Sessions |o--o{ CreditLedger : settles
+    Users ||--o{ CreditLedger : owns
 ```
 
 ## MVP modules
@@ -431,7 +511,7 @@ week 11 over 600 students; `python synthetic/evaluate_exchange.py` after generat
 
   The plan is rebuilt the next time it is opened after the learner gets stuck; "Regenerate" rebuilds it at
   any time. **Text the learner has edited is never replaced**; clearing a step's text hands it back to the
-  LLM. Without Claude credentials the plan is still built, with empty activity and revision text. The LLM is
+  LLM. Without Ollama running the plan is still built, with empty activity and revision text. The LLM is
   sent skill names, planned hours and whether the learner is stuck, nothing that identifies them.
 
 ### 8. Sessions, reviews and notifications
@@ -585,7 +665,7 @@ backend/
   api.py             profile, skills, skill tree
   quizzes.py         question review and placement / pre / post / practice quizzes
   plans.py           study plans: building, editing, regeneration when stuck
-  generator.py       the Claude calls: quiz questions and study plan text
+  generator.py       the LLM calls (local Ollama): quiz questions and study plan text
   demo.py            demo accounts for DEMO.md (seed-demo)
   test_*.py          API tests
 frontend/

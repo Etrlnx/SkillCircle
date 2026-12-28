@@ -48,7 +48,7 @@ def add_skill():
     difficulty, prereqs = data.get("difficulty"), data.get("prereqs", [])
     if not (skill_id and name and domain):
         abort(400, "id, name and domain are required")
-    if len(skill_id) > 50 or len(name) > 100 or len(domain) > 50:  # the column sizes (MySQL rejects longer)
+    if len(skill_id) > 50 or len(name) > 100 or len(domain) > 50:  # the column sizes (SQLite doesn't enforce them)
         abort(400, "id and domain are at most 50 characters, name at most 100")
     if not isinstance(difficulty, (int, float)) or not 0 <= difficulty <= 1:
         abort(400, "difficulty must be between 0 and 1")

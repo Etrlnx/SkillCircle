@@ -1,6 +1,5 @@
-"""M9 API tests: building, editing and regenerating study plans. Claude is never called."""
+"""M9 API tests: building, editing and regenerating study plans. The LLM is never called."""
 from datetime import date, datetime, timedelta
-from types import SimpleNamespace
 
 import pytest
 from sqlalchemy.orm import Session
@@ -14,7 +13,7 @@ from backend.test_matching import person
 
 @pytest.fixture(autouse=True)
 def writer(monkeypatch):
-    """Stands in for Claude: records each request and answers with numbered text."""
+    """Stands in for the LLM: records each request and answers with numbered text."""
     calls = []
 
     def fake(goal_name, steps):
@@ -93,12 +92,12 @@ def test_edits_survive_regeneration_and_only_the_owner_can_make_them(app, writer
     assert [s["activities"] for s in again.json["steps"]] == ["draft 2", "my own"]
     assert [s["skill"] for s in writer[1]] == ["python_basics"]
 
-    edit(learner, pid, "pandas", activities="")      # cleared: Claude writes it again next time
+    edit(learner, pid, "pandas", activities="")      # cleared: the LLM writes it again next time
     assert make(learner).json["steps"][1]["activities"] == "draft 3"
     assert len(learner.get("/api/study-plans").json) == 1
 
 
-def test_an_edit_saved_while_claude_is_writing_is_kept(app, monkeypatch):
+def test_an_edit_saved_while_the_llm_is_writing_is_kept(app, monkeypatch):
     learner, _ = person(app, "lee")
     make(learner)
 
@@ -108,17 +107,17 @@ def test_an_edit_saved_while_claude_is_writing_is_kept(app, monkeypatch):
             steps_now = [dict(s, activities="typed meanwhile", edited=True) for s in row.plan["steps"]]
             row.plan = dict(row.plan, steps=steps_now)
             elsewhere.commit()
-        return {s["skill"]: dict(activities="from Claude", revision="") for s in steps}
+        return {s["skill"]: dict(activities="from the LLM", revision="") for s in steps}
 
     monkeypatch.setattr(plans, "write_activities", slow)
     assert [s["activities"] for s in make(learner).json["steps"]] == ["typed meanwhile"] * 2
 
 
-def test_plan_works_without_claude_and_keeps_old_text(app, monkeypatch):
+def test_plan_works_without_the_llm_and_keeps_old_text(app, monkeypatch):
     learner, _ = person(app, "lee")
 
     def down(goal_name, steps):
-        raise GenerationError("no credentials")
+        raise GenerationError("Ollama is not running")
 
     monkeypatch.setattr(plans, "write_activities", down)
     plan = make(learner).json
@@ -174,11 +173,10 @@ def test_write_activities_keeps_only_the_steps_asked_for():
              ' {"skill": "other", "activities": "a", "revision": "b"}]}') % ("x" * 3000)
     sent = {}
 
-    def create(**kwargs):
-        sent.update(kwargs)
-        return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=reply)])
+    def client(body):
+        sent.update(body)
+        return dict(done_reason="stop", message=dict(content=reply))
 
-    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
     steps = [dict(skill="pandas", name="Pandas", hours=10.5, stuck=True, weak=["Python Basics"])]
     texts = write_activities("Pandas", steps, client)
     assert list(texts) == ["pandas"] and texts["pandas"]["activities"] == "clean a CSV"
@@ -188,10 +186,10 @@ def test_write_activities_keeps_only_the_steps_asked_for():
         write_activities("Pandas", [dict(skill="sql", name="SQL", hours=1)], client)
 
 
-def test_a_broken_credentials_setup_is_a_generation_error(monkeypatch):
-    def broken():
-        raise RuntimeError("config file not found")
+def test_ollama_not_running_is_a_generation_error(monkeypatch):
+    def refused(*args, **kwargs):
+        raise OSError("connection refused")
 
-    monkeypatch.setattr("anthropic.Anthropic", broken)
+    monkeypatch.setattr("urllib.request.urlopen", refused)
     with pytest.raises(GenerationError):
         write_activities("Pandas", [dict(skill="sql", name="SQL", hours=1)])

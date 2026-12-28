@@ -16,7 +16,7 @@ from .api import int_in, load_skills, mastery_of
 from .auth import admin_required, json_body, login_required
 from .ledger import balance, has_quizzes, is_settled, paid_sessions, settle
 from .models import (Availability, CreditEntry, ExchangeCycle, ExchangeCycleMember, LearningSession, MatchRequest,
-                     QuizAttempt, Review, SessionMastery, Skill, SkillOffered, db, utc_now)
+                     QuizAttempt, Review, SessionMastery, Skill, SkillOffered, db, locked, utc_now)
 from .notifications import notify_session
 from .safety import blocked, name_of
 
@@ -160,11 +160,8 @@ def session_json(s):
 
 
 def locked_session(session_id):
-    """The session, its row locked until commit, so two requests can't both settle it.
-
-    SQLite ignores the lock: there, writing already blocks every other writer.
-    """
-    return db.session.get(LearningSession, session_id, with_for_update=True)
+    """The session, locked until commit, so two requests can't both settle it."""
+    return locked(LearningSession, session_id)
 
 
 def own_session(session_id):

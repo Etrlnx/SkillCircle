@@ -13,7 +13,7 @@ from core.exchange import ACCEPT_HOURS, select_cycles
 
 from .auth import login_required
 from .matching import ranked_teachers, still_matches
-from .models import ExchangeCycle, ExchangeCycleMember, LearningGoal, db, utc_now
+from .models import ExchangeCycle, ExchangeCycleMember, LearningGoal, db, locked, utc_now
 from .notifications import notify
 from .safety import name_of
 from .sessions import booking_block, slots_of
@@ -118,7 +118,7 @@ def answer_cycle(cycle_id, action):
     are back to one-way matches paid with credits; sessions already booked stay free."""
     expire_proposals()
     db.session.commit()
-    cycle = db.session.get(ExchangeCycle, cycle_id, with_for_update=True)  # one answer at a time
+    cycle = locked(ExchangeCycle, cycle_id)  # one answer at a time
     members = members_of(cycle_id)
     mine = next((m for m in members if m.user_id == g.user.id), None)
     if cycle is None or mine is None:

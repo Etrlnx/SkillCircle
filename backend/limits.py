@@ -8,7 +8,7 @@ MINUTE, HOUR, DAY = 60, 3600, 86400
 # each rule is (uses, seconds)
 FAILED_LOGINS = ((5, 15 * MINUTE),)   # per email and IP address together
 SIGNUPS = ((20, HOUR),)               # per IP address, which campus Wi-Fi may share
-PLAN_BUILDS = ((5, HOUR), (20, DAY))  # per student: each can be a paid Claude call
+PLAN_BUILDS = ((5, HOUR), (20, DAY))  # per student: each can be a slow LLM call on this machine's GPU
 AI_PLAN_CALLS = ((200, DAY),)         # whole site: caps the bill however many accounts there are
 MAX_KEYS = 10_000                     # past this, keys unused for a day are forgotten
 
@@ -17,8 +17,8 @@ class Limiter:
     """Sliding-window counts, one list of times per key."""
 
     # ponytail: in memory, so counts reset on restart and each server process counts alone; move them to a
-    # database table if there are ever several processes. Behind a reverse proxy every client has the
-    # proxy's address: add werkzeug's ProxyFix then.
+    # database table if there are ever several processes. Behind a reverse proxy the server must be told
+    # to trust it, or every client has the proxy's address (CONTRIBUTING.md "Deploying").
     def __init__(self):
         self.hits, self.lock = {}, Lock()
 

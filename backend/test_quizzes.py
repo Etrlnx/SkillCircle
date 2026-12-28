@@ -1,6 +1,5 @@
 """M4 API tests: question review, placement / pre / post / practice quizzes, mastery and teaching."""
 import json
-from types import SimpleNamespace
 
 import pytest
 
@@ -168,10 +167,9 @@ def test_admin_reviews_the_question_bank(app, client, monkeypatch):
         assert client.post("/api/admin/questions/generate", json=bad).status_code == 400
 
 
-def fake_llm(questions, stop_reason="end_turn"):
-    block = SimpleNamespace(type="text", text=json.dumps(dict(questions=questions)))
-    response = SimpleNamespace(stop_reason=stop_reason, content=[block])
-    return SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=lambda **kwargs: response)))
+def fake_llm(questions, done_reason="stop"):
+    reply = dict(done_reason=done_reason, message=dict(content=json.dumps(dict(questions=questions))))
+    return lambda body: reply
 
 
 def test_generator_keeps_only_usable_questions():
@@ -180,8 +178,8 @@ def test_generator_keeps_only_usable_questions():
     assert generate_questions("Git", "easy", 2, client=fake_llm([bad, good])) == [good]
     with pytest.raises(GenerationError):
         generate_questions("Git", "easy", 1, client=fake_llm([bad]))
-    with pytest.raises(GenerationError, match="refusal"):
-        generate_questions("Git", "easy", 1, client=fake_llm([good], stop_reason="refusal"))
+    with pytest.raises(GenerationError, match="length"):
+        generate_questions("Git", "easy", 1, client=fake_llm([good], done_reason="length"))
 
 
 def test_import_questions_command(app, tmp_path):

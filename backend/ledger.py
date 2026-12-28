@@ -3,7 +3,7 @@ from sqlalchemy import func
 
 from core.credits import SAME_PAIR_WINDOW_DAYS, STARTER_CREDITS, Ledger, Session
 
-from .models import CreditEntry, LearningSession, QuizAttempt, Review, User, db
+from .models import CreditEntry, LearningSession, QuizAttempt, Review, User, db, locked
 
 
 def give_starter_credits(user_id):
@@ -54,7 +54,7 @@ def settle(s):
     if is_settled(s.id):
         return "already_settled"
     # one settlement at a time per teacher: the weekly cap and same-pair limit read their other sessions
-    db.session.get(User, s.teacher_id, with_for_update=True)
+    locked(User, s.teacher_id)
     day = day_of(s.starts_at)
     week_start = day - day % 7
     earned = (db.session.query(CreditEntry.amount, LearningSession.starts_at)

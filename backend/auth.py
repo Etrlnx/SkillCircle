@@ -1,7 +1,8 @@
 """Sign-up, login, logout and the login/admin guards.
 
 Sessions are signed HttpOnly cookies (SameSite=Lax). Write endpoints only accept JSON bodies,
-which a cross-site HTML form cannot send, so together with SameSite this blocks CSRF without tokens.
+which a cross-site HTML form cannot send, and writes a browser marks as coming from another site are
+refused (backend/__init__.py), so together with SameSite this blocks CSRF without tokens.
 """
 import re
 from functools import wraps
@@ -17,7 +18,7 @@ bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
 EMAIL_RE = re.compile(r"^[^@\s]+@([^@\s]+\.[^@\s]+)$")
 MIN_PASSWORD, MAX_PASSWORD = 8, 128
-MAX_EMAIL = 254  # the column size: MySQL rejects anything longer
+MAX_EMAIL = 254  # the column size: SQLite doesn't enforce it
 
 
 def json_body():

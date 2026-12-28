@@ -1,36 +1,15 @@
-"""API tests on a fresh database seeded with synthetic/skills.json.
-
-SQLite in memory by default. Set TEST_DATABASE_URL to run them on MySQL: that database is wiped.
-"""
-import os
-
+"""API tests on a fresh SQLite file seeded with synthetic/skills.json."""
 import pytest
-from sqlalchemy import create_engine
 
 from backend import create_app
 from backend.models import Mastery, User, db
 
 
 @pytest.fixture
-def app():
-    url = os.environ.get("TEST_DATABASE_URL", "sqlite:///:memory:")
-    config = {"TESTING": True, "SQLALCHEMY_DATABASE_URI": url, "SECRET_KEY": "test"}
-    if url == "sqlite:///:memory:":
-        yield create_app(config)
-        return
-    assert url.rstrip("/").split("?")[0].endswith("_test"), "the test database is wiped: its name must end in _test"
-    wipe(url)
-    app = create_app(config)
-    yield app
-    with app.app_context():
-        db.session.remove()
-        db.engine.dispose()
-
-
-def wipe(url):
-    engine = create_engine(url)
-    db.metadata.drop_all(engine)
-    engine.dispose()
+def app(tmp_path):
+    # a file, not :memory:, so that simultaneous requests get their own connections, as in the real app
+    url = f"sqlite:///{tmp_path / 'test.db'}"
+    return create_app({"TESTING": True, "SQLALCHEMY_DATABASE_URI": url, "SECRET_KEY": "test"})
 
 
 @pytest.fixture
@@ -134,3 +113,20 @@ def test_admin_adds_skills_and_unknown_prereqs_are_rejected(app, client):
 def test_errors_are_json(client):
     r = client.get("/api/nope")
     assert r.status_code == 404 and "error" in r.json
+
+
+def test_writes_from_another_site_are_refused(client):
+    for site, status in (("same-site", 403), ("cross-site", 403), ("same-origin", 200), ("none", 200)):
+        assert client.post("/api/auth/logout", headers={"Sec-Fetch-Site": site}).status_code == status
+    assert client.get("/api/auth/me", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 401  # reads pass
+
+
+def test_oversized_bodies_are_refused(client):
+    assert client.post("/api/auth/login", json=dict(email="a" * 1_000_000)).status_code == 413
+
+
+def test_login_cookie_is_https_only_when_asked(monkeypatch):
+    for value, secure in (("", False), ("1", True)):
+        monkeypatch.setenv("SESSION_COOKIE_SECURE", value)
+        app = create_app({"TESTING": True, "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:", "SECRET_KEY": "test"})
+        assert app.config["SESSION_COOKIE_SECURE"] is secure

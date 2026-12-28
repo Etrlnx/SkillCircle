@@ -9,8 +9,9 @@ Fill a throwaway database:    flask --app backend seed-demo   (DEMO.md)
 
 Configuration comes from environment variables:
   SECRET_KEY              signs session cookies (a random one is used if unset; logins reset on restart)
-  DATABASE_URL            default: the MySQL database in docker-compose.yml
+  DATABASE_URL            default sqlite:///instance/skillcircle.db
   ALLOWED_EMAIL_SUFFIXES  comma-separated email domain endings allowed to sign up (default empty: any domain)
+  SESSION_COOKIE_SECURE   1: send the login cookie over HTTPS only (set it on a public server)
 """
 import json
 import os
@@ -19,7 +20,7 @@ import sqlite3
 from pathlib import Path
 
 import click
-from flask import Flask, jsonify, send_from_directory
+from flask import Flask, abort, jsonify, request, send_from_directory
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from werkzeug.exceptions import HTTPException, NotFound
@@ -33,10 +34,10 @@ from .limits import Limiter
 from .models import Question, Skill, SkillPrerequisite, User, db
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_DATABASE_URL = "mysql+pymysql://skillcircle:skillcircle@127.0.0.1:3306/skillcircle"
 SKILLS_FILE = ROOT / "synthetic" / "skills.json"
 QUESTIONS_FILE = ROOT / "synthetic" / "questions.json"
 FRONTEND_DIST = ROOT / "frontend" / "dist"
+MAX_BODY_BYTES = 1_000_000  # far above any form in the app
 
 
 @event.listens_for(Engine, "connect")
@@ -55,16 +56,15 @@ def create_app(test_config=None):
     suffixes = os.environ.get("ALLOWED_EMAIL_SUFFIXES", "")
     app.config.update(
         SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
-        SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL),
+        SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", f"sqlite:///{ROOT / 'instance' / 'skillcircle.db'}"),
         ALLOWED_EMAIL_SUFFIXES=tuple(s.strip().lower() for s in suffixes.split(",") if s.strip()),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1",
+        MAX_CONTENT_LENGTH=MAX_BODY_BYTES,
     )
     if test_config:
         app.config.update(test_config)
-    if app.config["SQLALCHEMY_DATABASE_URI"].startswith("mysql"):
-        # read what others have committed once a row lock is released (MySQL's default keeps an old snapshot)
-        app.config.setdefault("SQLALCHEMY_ENGINE_OPTIONS", {"isolation_level": "READ COMMITTED"})
     if not os.environ.get("SECRET_KEY") and not app.testing:
         app.logger.warning("SECRET_KEY not set: using a random key, so logins reset when the server restarts")
 
@@ -95,6 +95,14 @@ def create_app(test_config=None):
     app.register_blueprint(plans_bp)
     app.register_blueprint(notifications_bp)
     app.register_blueprint(safety_bp)
+
+    @app.before_request
+    def refuse_other_sites():
+        """SameSite=Lax still sends the cookie from sibling subdomains, and some writes take no body."""
+        # browsers set this header themselves; scripts and old browsers send none and are let through
+        if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("Sec-Fetch-Site") in (
+                "same-site", "cross-site"):
+            abort(403, "request from another site")
 
     @app.errorhandler(HTTPException)
     def json_error(e):

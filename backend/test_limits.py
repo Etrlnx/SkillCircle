@@ -5,7 +5,7 @@ from backend import limits, plans
 from backend.limits import DAY, HOUR, Limiter
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 from backend.test_matching import person
-from backend.test_plans import make, writer  # noqa: F401  (writer stands in for Claude)
+from backend.test_plans import make, writer  # noqa: F401  (writer stands in for the LLM)
 
 
 @pytest.fixture
