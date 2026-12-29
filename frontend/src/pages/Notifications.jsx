@@ -17,6 +17,9 @@ const KINDS = {
   confirm: ['{name} has confirmed the {skill} session of {time}. Now confirm it yourself.', '/sessions'],
   reminder: ['Reminder: your {skill} session with {name} starts {time}', '/sessions'],
   reminder_confirm: ['Say what happened in your {skill} session with {name} of {time}', '/sessions'],
+  warning: ['Warning: your {skill} session with {name} of {time} did not show enough progress. The third warning blocks the topic.', '/sessions'],
+  topic_blocked: ['{skill} is now blocked for you after three warnings. You can appeal with a help ticket from the session of {time}.', '/sessions'],
+  ticket_reply: ['An admin replied to your ticket about {name}', '/profile'],
 }
 
 export default function Notifications() {
@@ -41,7 +44,6 @@ export default function Notifications() {
 
   return (
     <section className="card">
-      <h1>{t('Notifications')}</h1>
       {data.items.length === 0 && <p className="muted">{t('Nothing yet.')}</p>}
       <ul className="list">
         {data.items.map((n) => {

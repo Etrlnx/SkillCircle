@@ -1,4 +1,6 @@
-"""Report and block (M10, README "Trust and safety"), and the admin's view of reports and users.
+"""Help tickets and blocks (M10, M21, README "Trust and safety"), and the admin's view of tickets and users.
+
+A ticket is one person's report about another, optionally about one session. It closes with an admin's reply.
 
 A block works both ways: the two are never matched, proposed to each other or booked together, can't send
 each other anything, and what was still open between them ends.
@@ -7,7 +9,7 @@ from flask import Blueprint, abort, g, jsonify
 
 from .auth import admin_required, json_body, login_required
 from .models import (Block, ExchangeCycle, ExchangeCycleMember, LearningSession, MatchRequest, Report, SkillOffered,
-                     StudentProfile, User, db, utc_now)
+                     StudentProfile, TicketDetail, TopicDecision, User, db, utc_now)
 
 bp = Blueprint("safety", __name__, url_prefix="/api")
 
@@ -77,12 +79,28 @@ def chosen_person(data):
 @bp.post("/reports")
 @login_required
 def report():
-    """Tell the admins about someone: {user_id, reason}. The person reported is not told."""
+    """Open a ticket about someone: {user_id, reason, session_id?, block_advised?}. The person reported is not told.
+
+    block_advised: the session's teacher recommends blocking the learner from the topic before a third warning.
+    """
     data = json_body()
     other, reason = chosen_person(data), data.get("reason")
     if not isinstance(reason, str) or not 0 < len(reason.strip()) <= MAX_REASON:
         abort(400, f"say what happened, in at most {MAX_REASON} characters")
-    db.session.add(Report(reporter_id=g.user.id, reported_id=other, reason=reason.strip()))
+    session_id, advised = data.get("session_id"), data.get("block_advised", False)
+    if not isinstance(advised, bool):
+        abort(400, "block_advised must be true or false")
+    session = None
+    if session_id is not None:
+        session = db.session.get(LearningSession, session_id) if type(session_id) is int else None
+        if session is None or {session.learner_id, session.teacher_id} != {g.user.id, other}:
+            abort(404, "no such session")
+    if advised and (session is None or session.teacher_id != g.user.id):
+        abort(400, "only the session's teacher can recommend a block")
+    ticket = Report(reporter_id=g.user.id, reported_id=other, reason=reason.strip())
+    db.session.add(ticket)
+    db.session.flush()
+    db.session.add(TicketDetail(report_id=ticket.id, session_id=session_id, block_advised=advised))
     db.session.commit()
     return jsonify(ok=True), 201
 
@@ -118,26 +136,63 @@ def unblock(user_id):
 # ---- admin ----------------------------------------------------------------------------------
 
 def report_json(r):
+    detail = db.session.get(TicketDetail, r.id)  # none for reports made before tickets
     return dict(id=r.id, reporter_id=r.reporter_id, reporter=name_of(r.reporter_id), reported_id=r.reported_id,
                 reported=name_of(r.reported_id), reason=r.reason, status=r.status,
-                at=r.created_at.isoformat() + "Z")
+                at=r.created_at.isoformat() + "Z", session_id=detail and detail.session_id,
+                reply=detail and detail.reply, block_advised=bool(detail and detail.block_advised))
+
+
+@bp.get("/reports")
+@login_required
+def my_tickets():
+    """The tickets this user opened, newest first, with each one's status and reply."""
+    rows = Report.query.filter_by(reporter_id=g.user.id).order_by(Report.id.desc())
+    return jsonify([report_json(r) for r in rows])
 
 
 @bp.get("/admin/reports")
 @admin_required
 def list_reports():
-    """Open reports first, newest first."""
-    rows = Report.query.order_by((Report.status != "open"), Report.id.desc())
+    """Open tickets first, the longest waiting at the top; then resolved ones, newest first."""
+    rows = Report.query.order_by((Report.status != "open"),
+                                 db.case((Report.status == "open", Report.id), else_=-Report.id))
     return jsonify([report_json(r) for r in rows])
 
 
 @bp.post("/admin/reports/<int:report_id>/resolve")
 @admin_required
 def resolve_report(report_id):
+    """Close a ticket with {reply, decision?}; its sender reads the reply under "My tickets".
+
+    decision, for a ticket about a session, rules on that learner in that topic: "block" blocks it, "clear"
+    wipes the warnings so far.
+    """
+    from .notifications import notify  # here, as notifications imports this module
+
+    data = json_body()
+    reply, decision = data.get("reply"), data.get("decision")
+    if decision not in (None, "block", "clear"):
+        abort(400, "decision must be block or clear")
     r = db.session.get(Report, report_id)
     if r is None:
         abort(404, "no such report")
-    r.status = "resolved"
+    if not isinstance(reply, str) or not 0 < len(reply.strip()) <= MAX_REASON:
+        abort(400, f"write a reply of at most {MAX_REASON} characters")
+    if r.status != "open":
+        abort(409, "this ticket is already resolved")
+    detail = db.session.get(TicketDetail, r.id)
+    if detail is None:
+        detail = TicketDetail(report_id=r.id)
+        db.session.add(detail)
+    if decision:
+        session = db.session.get(LearningSession, detail.session_id) if detail.session_id else None
+        if session is None:
+            abort(400, "this ticket is not about a session")
+        db.session.merge(TopicDecision(learner_id=session.learner_id, skill_id=session.skill_id,
+                                       blocked=decision == "block", at=utc_now()))
+    detail.reply, r.status = reply.strip(), "resolved"
+    notify(r.reporter_id, "ticket_reply", r.reported_id)
     db.session.commit()
     return jsonify(report_json(r))
 

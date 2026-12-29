@@ -36,18 +36,21 @@ Both at once (PowerShell, from the repo root; Ctrl+C stops both):
 Or one terminal each:
 
 ```powershell
-flask --app backend run --debug          # API on :5000
+flask --app backend run --debug          # API on :5001 (.flaskenv)
 ```
 ```powershell
-cd frontend; npm run dev                 # UI on :5173, forwards /api to :5000
+cd frontend; npm run dev                 # UI on :5173, forwards /api to :5001
 ```
+
+The question bank holds the answers, so it is not in git: copy `instance/questions.json` from whoever
+maintains it. Tests make up their own.
 
 Useful commands:
 
 ```powershell
 flask --app backend form-cycles          # propose exchange cycles (M8)
 flask --app backend seed-skills          # reload synthetic/skills.json after editing it
-flask --app backend import-questions     # load synthetic/questions.json as pending questions
+flask --app backend import-questions     # load instance/questions.json as pending questions
 flask --app backend import-questions --approve   # testing only: skip the review
 flask --app backend promote-admin you@college.ac.in   # adds the Admin page to that account
 flask --app backend seed-demo            # demo accounts, on an empty throwaway database (DEMO.md)
@@ -92,17 +95,15 @@ The machine must be on and awake, or the site is down.
    To use Groq and Gemini on the site, set `GROQ_API_KEY` and `GEMINI_API_KEY` the same way, since
    `waitress-serve` does not read `.env`.
 
-5. With the virtual environment active, start the server. Never expose `flask run`, and never use
-   `--debug`: its debugger runs any code a visitor types.
+5. Start the server with `.\serve`. Never expose `flask run`, and never use `--debug`: its debugger runs any
+   code a visitor types. Development uses port 5001, so it can't end up behind the tunnel.
 
 ```powershell
-$env:SESSION_COOKIE_SECURE = "1"
-```
-```powershell
-waitress-serve --listen=127.0.0.1:5000 --trusted-proxy=127.0.0.1 --trusted-proxy-headers="x-forwarded-for x-forwarded-proto" --call backend:create_app
+.\serve
 ```
 
-The two `--trusted-proxy` options make the rate limits see each visitor's address instead of the tunnel's.
+The two `--trusted-proxy` options in `serve.ps1` make the rate limits see each visitor's address instead of
+the tunnel's.
 Run one server process: the limits are counted in memory.
 
 ## Conventions

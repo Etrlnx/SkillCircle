@@ -120,12 +120,32 @@ def test_reports_reach_admins_only(app):
         db.session.commit()
     [r] = learner.get("/api/admin/reports").json
     assert (r["reporter"], r["reported"], r["reason"], r["status"]) == ("Lee", "Tia", "Rude", "open")
-    assert learner.post(f"/api/admin/reports/{r['id']}/resolve").json["status"] == "resolved"
+    url = f"/api/admin/reports/{r['id']}/resolve"
+    assert learner.post(url, json=dict(reply=" ")).status_code == 400          # a reply is required
+    assert learner.post(url, json=dict(reply="Spoken to them.")).json["status"] == "resolved"
+    assert learner.post(url, json=dict(reply="Again")).status_code == 409
     assert [(u["name"], u["reports"]) for u in learner.get("/api/admin/users").json] == [("Lee", 0), ("Tia", 1)]
 
 
 def kinds(client):
     return [n["kind"] for n in client.get("/api/notifications").json["items"]]
+
+
+def test_a_ticket_can_name_a_session_and_its_sender_reads_the_reply(app):
+    learner, teacher, a, b = people(app)
+    sid = book(learner, b).json["id"]
+    body = dict(user_id=a, reason="Did not come", session_id=sid)
+    assert teacher.post("/api/reports", json=dict(body, session_id=999)).status_code == 404
+    assert teacher.post("/api/reports", json=body).status_code == 201
+    assert learner.get("/api/reports").json == []                      # only your own
+    with app.app_context():
+        db.session.get(User, a).role = "admin"
+        db.session.commit()
+    [ticket] = learner.get("/api/admin/reports").json
+    learner.post(f"/api/admin/reports/{ticket['id']}/resolve", json=dict(reply="Sorted."))
+    [mine] = teacher.get("/api/reports").json
+    assert (mine["status"], mine["reply"], mine["session_id"]) == ("resolved", "Sorted.", sid)
+    assert teacher.get("/api/notifications").json["items"][0]["kind"] == "ticket_reply"
 
 
 def test_requests_and_bookings_are_notified(app):

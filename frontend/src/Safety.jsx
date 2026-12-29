@@ -3,10 +3,11 @@ import { api } from './api.js'
 import { useT } from './i18n.js'
 
 // Report and block one person (M10). Used wherever another student's name is shown.
-export default function Safety({ userId, name, onBlocked }) {
+export default function Safety({ userId, name, sessionId, teaching, onBlocked }) {
   const t = useT()
   const [reason, setReason] = useState(null) // null: the report form is closed
   const [message, setMessage] = useState({})
+  const [advise, setAdvise] = useState(false) // the teacher recommends blocking the learner's topic
 
   async function send(path, body, done) {
     setMessage({})
@@ -20,9 +21,9 @@ export default function Safety({ userId, name, onBlocked }) {
 
   function report(e) {
     e.preventDefault()
-    send('/reports', { user_id: userId, reason }, () => {
+    send('/reports', { user_id: userId, reason, session_id: sessionId, block_advised: advise }, () => {
       setReason(null)
-      setMessage({ ok: 'Report sent to the admins.' })
+      setMessage({ ok: 'Ticket sent to the admins. Their reply appears under My tickets on your profile.' })
     })
   }
 
@@ -46,6 +47,12 @@ export default function Safety({ userId, name, onBlocked }) {
             {t('What happened with {name}?', { name })}
             <textarea rows={3} maxLength={1000} required value={reason} onChange={(e) => setReason(e.target.value)} />
           </label>
+          {teaching && (
+            <label className="check">
+              <input type="checkbox" checked={advise} onChange={(e) => setAdvise(e.target.checked)} />
+              <span>{t('Recommend blocking this topic for them')}</span>
+            </label>
+          )}
           <button>{t('Send report')}</button>
         </form>
       )}

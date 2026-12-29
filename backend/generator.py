@@ -2,7 +2,8 @@
 
 Generated questions are only drafts: an admin approves them into the bank before any quiz uses them.
 Study plan text is advice the learner can edit; the plan itself is built without it (core/plan.py).
-Each call tries Ollama on this machine, then Groq if Ollama fails, then Gemini if Groq fails too.
+Each call tries Ollama on this machine, then Groq if Ollama fails, then Gemini if Groq fails too. An admin can
+put Gemini first instead (the others still follow).
 A cloud model is used only if GEMINI_API_KEY or GROQ_API_KEY is set. What is sent to them is the prompt built
 here: catalogue skill and goal names and study figures, never names, contact details or text typed by users.
 """
@@ -10,6 +11,10 @@ import json
 import logging
 import os
 import urllib.request
+
+from flask import has_app_context
+
+from .models import Setting, Skill, db
 
 URL = "http://127.0.0.1:11434/api/chat"
 MODEL = "qwen3.5:9b"
@@ -19,6 +24,7 @@ GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_MODEL = "openai/gpt-oss-120b"
 GROQ_TIMEOUT = 60  # seconds
 GEMINI_TIMEOUT = 180  # seconds; it is the last resort, and its free tier has taken about two minutes
+PROVIDERS = ("ollama", "gemini")  # what an admin can choose to ask first
 DIFFICULTIES = ("easy", "medium", "hard")
 MIN_OPTIONS, MAX_OPTIONS = 2, 6
 
@@ -124,6 +130,18 @@ def _ollama(prompt, schema, client):
     return response["message"]["content"]
 
 
+def chosen_provider():
+    """The admin's choice of model to ask first; Ollama until one is made."""
+    row = db.session.get(Setting, "ai_provider") if has_app_context() else None
+    return row.value if row else PROVIDERS[0]
+
+
+def _check_names(names):
+    """Only catalogue names may go into a prompt: anything else and nothing is sent, to any model."""
+    if has_app_context() and not set(names) <= {s.name for s in Skill.query.all()}:
+        raise GenerationError("not sent: a name in the request is not in the skill catalogue")
+
+
 def _ask(prompt, schema, client):
     """The first model's answer to the prompt as JSON matching the schema. Raises GenerationError.
 
@@ -133,6 +151,8 @@ def _ask(prompt, schema, client):
     models += [(name, call, key) for name, call, variable in
                (("Groq", _groq, "GROQ_API_KEY"), ("Gemini", _gemini, "GEMINI_API_KEY"))
                if not client and (key := os.environ.get(variable))]
+    if chosen_provider() == "gemini":
+        models.sort(key=lambda model: model[0] != "Gemini")  # the sort keeps the others in order
     failures = []
     for name, call, extra in models:
         try:
@@ -145,6 +165,7 @@ def _ask(prompt, schema, client):
 
 def generate_questions(skill_name, difficulty, count, client=None, conceptual=True):
     """Up to `count` valid draft questions. Raises GenerationError. `client` is for tests."""
+    _check_names([skill_name])
     drafts = _ask(
         f"Write {count} {difficulty} multiple-choice questions that test a college student's knowledge "
         f"of {skill_name}. Each question has 4 options with exactly one correct answer, answer_index "
@@ -168,6 +189,7 @@ def write_activities(goal_name, steps, client=None):
     steps: dicts with skill, name, hours and, for a stuck learner, weak (prerequisite names). Nothing
     identifying the learner is sent.
     """
+    _check_names([goal_name, *(x["name"] for x in steps), *(w for x in steps for w in x.get("weak", ()))])
     lines = []
     for x in steps:
         line = f"- {x['skill']}: {x['name']}, about {x['hours']:g} hours"

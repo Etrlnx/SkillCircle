@@ -5,7 +5,7 @@ import pytest
 from itsdangerous import TimestampSigner
 
 from backend import create_app
-from backend.models import Mastery, User, db
+from backend.models import grant_teaching_pass, Mastery, User, db
 
 
 @pytest.fixture
@@ -20,8 +20,8 @@ def client(app):
     return app.test_client()
 
 
-def signup(client, email="asha@college.ac.in", password="longenough", name="Asha"):
-    return client.post("/api/auth/signup", json=dict(email=email, password=password, name=name, consent=True))
+def signup(client, email="asha@college.ac.in", password="longenough", name="Asha", **account):
+    return client.post("/api/auth/signup", json=dict(email=email, password=password, name=name, consent=True, **account))
 
 
 def test_signup_login_logout(client):
@@ -82,6 +82,7 @@ def test_skills_teach_and_learn(app, client):
     uid = signup(client).json["id"]
     with app.app_context():
         db.session.add(Mastery(user_id=uid, skill_id="python_basics", p_known=0.9))
+        grant_teaching_pass(uid, "python_basics")
         db.session.commit()
     ok = dict(offered=[dict(skill="python_basics", reported_level=4)], goals=[dict(skill="pandas", target_level=4)])
     r = client.put("/api/profile/skills", json=ok)

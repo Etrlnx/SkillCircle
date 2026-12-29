@@ -20,15 +20,15 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script from anywhere
-from core.bkt import PLACEMENT_PRIOR, update  # noqa: E402
+from core.bkt import grade  # noqa: E402
 from core.matching import (availability_overlap, eligible, goal_fit, is_beginner, level_fit,  # noqa: E402
-                           match_score, reliability, teaching_factor)
+                           match_score, rating_factor, reliability, teaching_factor)
 from core.skill_tree import MASTERED  # noqa: E402
 from core.teaching import MIN_SESSIONS, teaching_score  # noqa: E402
 from synthetic.generate import MAX_CANDIDATES, NO_BOOK_UTILITY, booking_utility, true_gain  # noqa: E402
 
 HERE = Path(__file__).parent
-MATCHERS = ("subject only", "rules", "rules, no teaching score")
+MATCHERS = ("subject only", "rules", "rules, no teaching score", "rules, no rating")
 
 
 class Week:
@@ -37,13 +37,16 @@ class Week:
     def __init__(self, observed, week):
         self.mastery = {}
         q = observed["quiz_attempts"]
-        for s, k, correct in q.loc[q["week"] < week, ["student", "skill", "correct"]].itertuples(index=False):
-            self.mastery[s, k] = update(self.mastery.get((s, k), PLACEMENT_PRIOR), bool(correct))
+        for (s, k, _, kind), quiz in q[q["week"] < week].groupby(["student", "skill", "week", "kind"], sort=False):
+            self.mastery[s, k] = grade(self.mastery.get((s, k)), kind, quiz["correct"].astype(bool))
         self.gains, self.hours, self.attendance = defaultdict(list), defaultdict(float), defaultdict(list)
+        self.ratings = defaultdict(list)
         past = observed["sessions"]
         for r in past[(past["week"] < week) & (past["status"] != "unscheduled")].itertuples(index=False):
             self.attendance[r.teacher].append(r.status in ("completed", "no_show_learner"))
             if r.status == "completed" and r.confirmed:
+                if pd.notna(r.rating):
+                    self.ratings[r.teacher].append(r.rating)
                 self.gains[r.teacher, r.skill].append(r.post_score - r.pre_score)
                 self.hours[r.learner, r.skill] += r.hours
         t = observed["teaches"]
@@ -65,7 +68,7 @@ def run(observed, truth, seed=0):
     quality, shows_up = hidden["teaching_quality"].to_dict(), hidden["reliability"].to_dict()
     true_mastery = truth["mastery"].set_index(["student", "skill"])["at_test"].to_dict()
 
-    def ranked(seen, learner, skill, teachers, use_teaching):
+    def ranked(seen, learner, skill, teachers, use_teaching=True, use_rating=True):
         """The app's rules (core/matching.py): hard filters, then best score first."""
         mine = seen.mastery.get((learner, skill), 0.0)
         beginner = is_beginner(seen.hours.get((learner, skill), 0.0), difficulty[skill])
@@ -78,6 +81,8 @@ def run(observed, truth, seed=0):
             factors = dict(level_fit=level_fit(theirs, mine), reliability=reliability(sum(history), len(history)),
                            availability=availability_overlap(slots[learner], slots[t]),
                            goal_fit=goal_fit(theirs, target[learner, skill]))
+            if use_rating:
+                factors["rating"] = rating_factor(seen.ratings.get(t, []))
             if use_teaching:
                 gains = seen.gains.get((t, skill), [])
                 factors["teaching"] = teaching_factor(teaching_score(gains), len(gains) >= MIN_SESSIONS)
@@ -113,8 +118,9 @@ def run(observed, truth, seed=0):
             teachers = [t for t in seen.listed.get(r.skill, []) if t != r.learner]
             lists = {
                 "subject only": list(rng.permutation(teachers)[:MAX_CANDIDATES]),
-                "rules": ranked(seen, r.learner, r.skill, teachers, use_teaching=True),
+                "rules": ranked(seen, r.learner, r.skill, teachers),
                 "rules, no teaching score": ranked(seen, r.learner, r.skill, teachers, use_teaching=False),
+                "rules, no rating": ranked(seen, r.learner, r.skill, teachers, use_rating=False),
             }
             for name, shown in lists.items():
                 booked, completed, gain = expected(r.learner, r.skill, shown)

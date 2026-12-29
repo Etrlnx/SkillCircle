@@ -163,6 +163,14 @@ function Booking({ booking, names, onBooked }) {
             <input value={form.location} maxLength={200} required={mode === 'in_person'}
                    onChange={(e) => set({ location: e.target.value })} />
           </label>
+          {option.price && (
+            <p className="muted">
+              {t('Price: ₹{total} (₹{price}/h). Payments are not open yet: only credits are used.',
+                { total: Math.round(option.price.per_hour * hours), price: option.price.per_hour })}
+              {option.price.discount > 0 && ` ${t('{percent}% off: you have mastered every prerequisite', { percent: option.price.discount })}.`}
+              {option.swap && ` ${t('A session that counts as part of your swap has no price.')}`}
+            </p>
+          )}
           <button disabled={busy}>{t('Book session')}</button>
         </>
       )}
@@ -281,6 +289,25 @@ function Session({ session: s, names, onChange }) {
       {' · '}{t(MODES[s.mode])}{s.location && `: ${s.location}`}
       {s.swap && <span className="muted"> · {t('swap, no credits')}</span>}
       {state && <><br /><span className="muted">{t(state, { name: other })}</span></>}
+      {s.price && happened && (
+        <>
+          <br />
+          <span className="muted">
+            {t('Price: ₹{total}, not charged yet', { total: s.price.total })}
+            {s.price.discount > 0 && ` · ${t('{percent}% prerequisite discount', { percent: s.price.discount })}`}
+          </span>
+        </>
+      )}
+      {s.quiz_scores && (s.quiz_scores.pre || s.quiz_scores.post) && (
+        <>
+          <br />
+          <span className="muted">
+            {t("Learner's quizzes: before {pre}, after {post}", {
+              pre: s.quiz_scores.pre?.join('/') ?? '–', post: s.quiz_scores.post?.join('/') ?? '–',
+            })}
+          </span>
+        </>
+      )}
       {s.review && (
         <>
           <br />
@@ -303,7 +330,7 @@ function Session({ session: s, names, onChange }) {
         {s.status === 'scheduled' && now < start && (
           <button type="button" className="secondary" onClick={cancel}>{t('Cancel session')}</button>
         )}
-        <Safety userId={otherId} name={other} onBlocked={onChange} />
+        <Safety userId={otherId} name={other} sessionId={s.id} teaching={!learner} onBlocked={onChange} />
       </div>
       {error && <p className="error" role="alert">{t(error)}</p>}
       {!cancelled && !s.settled && !mine && now >= start && (
@@ -341,7 +368,6 @@ export default function Sessions() {
 
   return (
     <section className="card">
-      <h1>{t('Sessions')}</h1>
       <p className="muted">{t('Credits you can spend: {credits}. A session costs 1 per hour unless it is a swap.', { credits: data.balance })}</p>
       <h2>{t('Book a session')}</h2>
       {data.booking.options.length > 0

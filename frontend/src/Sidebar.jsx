@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Link, NavLink } from 'react-router-dom'
 import { api } from './api.js'
 import { useAuth } from './App.jsx'
 import { LANGUAGES, useT } from './i18n.js'
@@ -41,8 +41,7 @@ const onPhone = () => matchMedia('(max-width: 600px)').matches
 // The header when logged in: names when open, icons only when shrunk.
 export default function Sidebar({ lang, onLang, unread }) {
   const t = useT()
-  const { user, setUser } = useAuth()
-  const navigate = useNavigate()
+  const { user } = useAuth()
   // the choice is remembered; until then phones start shrunk
   const [open, setOpen] = useState(() => (localStorage.sidebar ? localStorage.sidebar === 'open' : !onPhone()))
   const toggle = () => {
@@ -66,8 +65,8 @@ export default function Sidebar({ lang, onLang, unread }) {
   }, [])
   async function logout() {
     await api('/auth/logout', { method: 'POST' })
-    setUser(null)
-    navigate('/login')
+    // a full load: with a route change the signed-in page's own redirect to /login wins
+    location.assign(user.teacher ? '/teacher/login' : '/login')
   }
   const links = user.role === 'admin' ? [...LINKS, ['/admin', 'Admin', 'admin']] : LINKS
   const label = t(open ? 'Shrink sidebar' : 'Expand sidebar')
@@ -91,7 +90,7 @@ export default function Sidebar({ lang, onLang, unread }) {
         ))}
       </nav>
       <div className="sidebar-foot">
-        <span className="who">{user.name}{user.role === 'admin' && ` (${t('admin')})`}</span>
+        <span className="who">{user.name}{user.role === 'admin' && ` (${t('admin')})`}{user.teacher && ` (${t('teacher')})`}</span>
         {user.languages?.length > 0 && (
           <select aria-label={t('Language')} value={lang} onChange={(e) => onLang(e.target.value)}>
             {Object.entries(LANGUAGES).filter(([code]) => user.languages.includes(code))

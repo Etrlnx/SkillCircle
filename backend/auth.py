@@ -12,7 +12,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from .ledger import give_starter_credits
 from .limits import FAILED_LOGINS, SIGNUPS, give_back, limit
-from .models import StudentProfile, User, UserLanguage, db, now
+from .models import StudentProfile, Teacher, User, UserLanguage, account_of, db, now
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
@@ -56,9 +56,20 @@ def admin_required(view):
     return wrapper
 
 
+def teacher_details(data):
+    """(qualification, institution) of a teacher account, or 400."""
+    qualification, institution = (str(data.get(k, "")).strip() for k in ("qualification", "institution"))
+    if not qualification or len(qualification) > 100:
+        abort(400, "enter your qualification (up to 100 characters)")
+    if len(institution) > 100:
+        abort(400, "institution must be at most 100 characters")
+    return qualification, institution
+
+
 def user_json(user):
     profile = db.session.get(StudentProfile, user.id)
     return dict(id=user.id, email=user.email, role=user.role, name=profile.name if profile else "",
+                teacher=account_of(user.id) is not None,
                 languages=[l.language for l in UserLanguage.query.filter_by(user_id=user.id)])
 
 
@@ -70,7 +81,7 @@ def _log_in(user):
 
 @bp.post("/signup")
 def signup():
-    """Create a student account. Data-use consent is required."""
+    """Create a student account, or a teacher account with `teacher`. Data-use consent is required."""
     data = json_body()
     email = str(data.get("email", "")).strip().lower()
     password = data.get("password")
@@ -88,6 +99,7 @@ def signup():
         abort(400, "enter your name")
     if data.get("consent") is not True:
         abort(400, "consent is required to use SkillCircle")
+    details = teacher_details(data) if data.get("teacher") is True else None
     # before the duplicate check, so it also slows probing for which emails are registered
     limit(("signup", request.remote_addr), SIGNUPS, "too many sign-ups from this network: try again in an hour")
     if User.query.filter_by(email=email).first():
@@ -97,6 +109,8 @@ def signup():
     db.session.add(user)
     db.session.flush()
     db.session.add(StudentProfile(user_id=user.id, name=name))
+    if details:
+        db.session.add(Teacher(user_id=user.id, qualification=details[0], institution=details[1]))
     give_starter_credits(user.id)
     db.session.commit()
     _log_in(user)
@@ -115,6 +129,10 @@ def login():
     if user is None or not isinstance(password, str) or not check_password_hash(user.password_hash, password):
         abort(401, "wrong email or password")  # same message either way: don't reveal which accounts exist
     give_back(key)
+    # each kind of account has its own login page; checked after the password, so it gives nothing away
+    if (account_of(user.id) is not None) != (data.get("teacher") is True):
+        abort(403, "this is a student account: use the student log in page" if data.get("teacher") is True
+              else "this is a teacher account: use the teacher log in page")
     _log_in(user)
     return jsonify(user_json(user))
 

@@ -12,8 +12,7 @@ export const REASONS = {
   level_fit: 'a step ahead of you',
   reliability: 'turns up to sessions',
   availability: 'free when you are',
-  goal_fit: 'reaches your target level',
-}
+  goal_fit: 'reaches your target level', rating: 'well rated by learners' }
 // asked before the two clicks that also cancel booked sessions
 const LEAVE_WARNING = "Leave this swap? It ends for everyone in it, and its upcoming free sessions are cancelled. This can't be undone."
 const CANCEL_WARNING = "Cancel this request? Upcoming sessions booked for it are cancelled, and any swap it is part of ends. This can't be undone."
@@ -54,6 +53,10 @@ export default function Matches() {
   if (!data) return error ? <p className="error">{t(error)}</p> : <p>{t('Loading…')}</p>
 
   const skill = (id) => data.names[id] ?? id
+  // shown beside a teacher account's name; the details are their own claim
+  const badge = (account) => account && (
+    <span className="muted"> · {t('Teacher account (not verified)')}: {[account.qualification, account.institution].filter(Boolean).join(', ')}</span>
+  )
   // text has {skills}: who can teach whom depends on which side of the match you are on
   const note = (text, ids = [], hours) => (
     <><br /><span className="muted">{t(text, { skills: ids.map(skill).join(', '), hours })}</span></>
@@ -96,7 +99,7 @@ export default function Matches() {
 
   return (
     <section className="card">
-      <h1>{t('Matches')}</h1>
+      {user.teacher && <p className="muted">{t('As a teacher, you learn only from other teachers.')}</p>}
       {error && <p className="error">{t(error)}</p>}
       {data.cycles.length > 0 && (
         <>
@@ -151,6 +154,10 @@ export default function Matches() {
               <li key={x.teacher_id} className="row">
                 <span>
                   <strong>{x.name}</strong> · {t('match {score}/100', { score: x.score })}
+                  {badge(x.account)}
+                  {x.price && <span className="muted"> · {t('₹{price}/h, not charged yet', { price: x.price.per_hour })}</span>}
+                  {x.price?.discount > 0 && <span className="ok"> · {t('{percent}% off: you have mastered every prerequisite', { percent: x.price.discount })}</span>}
+                  {x.rating && <span className="muted"> · ★ {x.rating} ({x.rating_count})</span>}
                   {x.streak > 0 && <span className="muted"> · 🔥 {t('{count}-week streak', { count: x.streak })}</span>}
                   {x.reasons.length > 0 && (
                     <span className="muted"> · {x.reasons.map((r) => t(REASONS[r])).join(', ')}</span>
@@ -181,6 +188,7 @@ export default function Matches() {
                     {t(teaching ? '{name} wants to learn {skill} from you' : 'You asked {name} to teach you {skill}',
                       { name: r.name, skill: skill(r.skill) })}
                     <span className="muted"> · {t(STATUS[r.status])}</span>
+                    {badge(r.account)}
                     {r.swap ? note(SWAP[r.swap], [], r.swap_gap) : mutual(r.mutual, teaching)}
                   </span>
                   <span>

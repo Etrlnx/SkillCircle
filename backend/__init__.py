@@ -28,15 +28,16 @@ from werkzeug.exceptions import HTTPException, NotFound
 
 from core.skill_tree import SkillTree
 
+from .api import SUBTOPICS
 from .demo import seed_demo
 from .generator import DIFFICULTIES, clean_question
 from .ledger import backfill_starter_credits
 from .limits import Limiter
-from .models import Question, Skill, SkillPrerequisite, User, db
+from .models import Question, QuestionSubtopic, Skill, SkillPrerequisite, User, db
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS_FILE = ROOT / "synthetic" / "skills.json"
-QUESTIONS_FILE = ROOT / "synthetic" / "questions.json"
+QUESTIONS_FILE = ROOT / "instance" / "questions.json"  # holds the answers, so it stays out of git
 FRONTEND_DIST = ROOT / "frontend" / "dist"
 MAX_BODY_BYTES = 1_000_000  # far above any form in the app
 SESSION_IDLE_LIMIT = timedelta(minutes=30)  # README "Trust and safety"; every request restarts it
@@ -87,6 +88,7 @@ def create_app(test_config=None):
     from .matching import bp as matching_bp
     from .notifications import bp as notifications_bp
     from .plans import bp as plans_bp
+    from .pricing import bp as pricing_bp
     from .quizzes import bp as quizzes_bp
     from .safety import bp as safety_bp
     from .sessions import bp as sessions_bp
@@ -97,6 +99,7 @@ def create_app(test_config=None):
     app.register_blueprint(matching_bp)
     app.register_blueprint(exchange_bp)
     app.register_blueprint(plans_bp)
+    app.register_blueprint(pricing_bp)
     app.register_blueprint(notifications_bp)
     app.register_blueprint(safety_bp)
 
@@ -135,7 +138,7 @@ def create_app(test_config=None):
     @click.option("--file", "path", type=click.Path(exists=True, path_type=Path), default=QUESTIONS_FILE)
     @click.option("--approve", is_flag=True, help="Also approve every pending question in the file (testing only).")
     def import_questions_command(path, approve):
-        """Add questions from a JSON file (default synthetic/questions.json) as pending, for review."""
+        """Add questions from a JSON file (default instance/questions.json) as pending, for review."""
         try:
             items = json.loads(path.read_text(encoding="utf-8"))
             added = import_questions(items)
@@ -148,6 +151,8 @@ def create_app(test_config=None):
     @app.cli.command("seed-demo")
     def seed_demo_command():
         """Fill an empty throwaway database with the demo accounts in DEMO.md."""
+        if not QUESTIONS_FILE.exists():
+            raise click.ClickException(f"no question bank at {QUESTIONS_FILE}")
         items = json.loads(QUESTIONS_FILE.read_text(encoding="utf-8"))
         try:
             if User.query.first() is None:  # seed_demo refuses the rest: leave their question bank alone
@@ -190,8 +195,8 @@ def import_questions(items):
     """Add new questions as pending; returns how many. A question already banked (same skill and prompt)
     is skipped, so re-running is safe. One bad entry raises ValueError and nothing is written."""
     skills = {s.id for s in Skill.query.all()}
-    banked = {(q.skill_id, q.prompt) for q in Question.query.all()}
-    new = []
+    banked = {(q.skill_id, q.prompt): q for q in Question.query.all()}
+    new, tags = [], []
     for number, item in enumerate(items, 1):
         if not isinstance(item, dict) or item.get("skill") not in skills or item.get("difficulty") not in DIFFICULTIES:
             raise ValueError(f"question {number}: needs a known skill and a difficulty of {', '.join(DIFFICULTIES)}")
@@ -201,9 +206,16 @@ def import_questions(items):
             raise ValueError(f"question {number}: {e}")
         key = (item["skill"], fields["prompt"])
         if key not in banked:
-            banked.add(key)
-            new.append(Question(skill_id=item["skill"], difficulty=item["difficulty"], **fields))
+            banked[key] = Question(skill_id=item["skill"], difficulty=item["difficulty"], **fields)
+            new.append(banked[key])
+        if "subtopic" in item:  # also tags a question banked before it had one
+            if item["subtopic"] not in {t["id"] for t in SUBTOPICS.get(item["skill"], [])}:
+                raise ValueError(f"question {number}: unknown subtopic")
+            tags.append((banked[key], item["subtopic"]))
     db.session.add_all(new)
+    db.session.flush()
+    for question, subtopic in tags:
+        db.session.merge(QuestionSubtopic(question_id=question.id, subtopic=subtopic))
     db.session.commit()
     return len(new)
 

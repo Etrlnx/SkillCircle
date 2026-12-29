@@ -13,11 +13,12 @@ TARGET_GAP = 0.3         # "one step ahead" scores highest
 BEGINNER_SHARE = 0.3     # a learner is a beginner under this share of the topic's expected hours
 TARGET_MASTERY = {3: 0.6, 4: 0.75, 5: 0.9}  # goal target level -> mastery
 NO_HISTORY_TEACHING = 0.5  # teaching factor before there is a score: the same as a gain of zero
+MIN_RATINGS = 3          # a teacher's average rating is shown and counted only from this many
 DAY_STARTS = 4           # a day in the availability grid runs from 04:00 to 04:00 the next morning
 ONLINE_ONLY = (20, 6)    # no meeting in person from 20:00 to 06:00
 # factor: (beginner weight, continuing weight)
 WEIGHTS = {"teaching": (30, 15), "level_fit": (20, 30), "reliability": (15, 15),
-           "availability": (15, 15), "goal_fit": (10, 15)}
+           "availability": (15, 15), "goal_fit": (10, 15), "rating": (10, 10)}
 
 
 def eligible(teacher_mastery, learner_mastery, teacher_languages, learner_languages):
@@ -38,6 +39,11 @@ def teaching_factor(gain, scored):
     core/teaching.py reports 0.5 for an unscored teacher, which as a gain would beat nearly everyone.
     """
     return (gain + 1) / 2 if scored else NO_HISTORY_TEACHING
+
+
+def rating_factor(ratings):
+    """Average 1-5 rating moved onto 0-1; 0.5 (a middling 3) until there are MIN_RATINGS."""
+    return (sum(ratings) / len(ratings) - 1) / 4 if len(ratings) >= MIN_RATINGS else 0.5
 
 
 def level_fit(teacher_mastery, learner_mastery):

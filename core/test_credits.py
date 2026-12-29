@@ -1,5 +1,6 @@
 """Credit rules checked with hand-worked numbers (README "Credits and learning hours")."""
-from core.credits import Ledger, Session, expected_hours, gini, is_stuck, multiplier, swap_is_free
+from core.credits import (Ledger, Session, expected_hours, gini, is_stuck, multiplier, swap_is_free,
+                          warning_sessions)
 
 
 def completed(day=0, learner=1, teacher=2, hours=1.0, rating=3, learned_here=False):
@@ -127,3 +128,9 @@ def test_swap_is_free_until_the_learner_is_four_hours_ahead():
     assert not swap_is_free(received=4, given=0, hours=0.5)    # 4.5 ahead
     assert swap_is_free(received=4, given=1.5, hours=1.5)      # taught 1.5 h back: exactly 4 ahead
     assert not swap_is_free(received=4, given=1.5, hours=2)
+
+
+def test_warnings_start_after_the_expected_hours():
+    history = [(1, 4, 0.0), (2, 4, 0.05), (3, 0, 0.0), (4, 2, 0.1), (5, 2, None), (6, 2, -0.2)]
+    # 8 expected: sessions 1 and 2 are inside them; 3 is a no-show, 4 improved enough, 5 is not judged yet
+    assert warning_sessions(history, 8) == [3, 6]

@@ -4,13 +4,25 @@ import { api } from '../api.js'
 import { useAuth } from '../App.jsx'
 import { useT } from '../i18n.js'
 
-// Login and sign-up share one form; sign-up adds name and consent.
-export default function AuthPage({ mode }) {
+const ABOUT = {
+  student: ['Teach what you know. Learn what you don\'t.', [
+    'Start with 3 free credits', 'A skill tree that shows what to learn next', 'Matches by level, language and free hours',
+    'Swap directly or in a circle of three', 'English, Hindi and Tamil',
+  ]],
+  teacher: ['Bring what you teach to students who need it.', [
+    'Pass a quiz and a teaching test for each skill', 'Learners see your qualification and institution',
+    'Set the hours you are free', 'Each session shows an hourly price; nothing is charged online yet',
+  ]],
+}
+
+// Login and sign-up share one form; sign-up adds name and consent. Teachers have their own pair of pages.
+export default function AuthPage({ mode, teacher = false }) {
   const t = useT()
   const signup = mode === 'signup'
+  const base = teacher ? '/teacher' : ''
   const { setUser } = useAuth()
   const navigate = useNavigate()
-  const [form, setForm] = useState({ name: '', email: '', password: '', consent: false })
+  const [form, setForm] = useState({ name: '', email: '', password: '', consent: false, qualification: '', institution: '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [shown, setShown] = useState(false)
@@ -22,9 +34,9 @@ export default function AuthPage({ mode }) {
     setBusy(true)
     setError('')
     try {
-      const body = signup ? form : { email: form.email, password: form.password }
+      const body = signup ? { ...form, teacher } : { email: form.email, password: form.password, teacher }
       setUser(await api(`/auth/${mode}`, { method: 'POST', body }))
-      navigate(signup ? '/profile' : '/skills')
+      navigate(signup ? '/profile' : teacher ? '/dashboard' : '/skills')
     } catch (err) {
       setError(err.message)
     } finally {
@@ -32,11 +44,27 @@ export default function AuthPage({ mode }) {
     }
   }
 
+  const [headline, points] = ABOUT[teacher ? 'teacher' : 'student']
+
   return (
+    <div className="auth">
+      {/* logged-out visitors are always shown English */}
+      <aside className="auth-side">
+        <p className="eyebrow">{teacher ? 'For teachers' : 'For students'}</p>
+        <h2>{headline}</h2>
+        <ul className="ticks">{points.map((point) => <li key={point}>{point}</li>)}</ul>
+      </aside>
     <form className="card narrow stagger" onSubmit={submit}>
-      <h1>{t(signup ? 'Create your account' : 'Log in')}</h1>
+      <h1>{t(teacher ? (signup ? 'Create a teacher account' : 'Teacher log in') : signup ? 'Create your account' : 'Log in')}</h1>
       {signup && (
         <label>{t('Name')}<input value={form.name} onChange={set('name')} required autoComplete="name" /></label>
+      )}
+      {teacher && signup && (
+        <>
+          <label>{t('Qualification')}<input value={form.qualification} onChange={set('qualification')} required maxLength={100} placeholder={t('e.g. M.Tech, PhD')} /></label>
+          <label>{t('College or institution')}<input value={form.institution} onChange={set('institution')} maxLength={100} autoComplete="organization" /></label>
+          <p className="muted">{t('Teacher details are not verified yet. To teach a skill you pass its quiz and then its teaching test.')}</p>
+        </>
       )}
       <label>{t('Email')}<input type="email" value={form.email} onChange={set('email')} required autoComplete="email" /></label>
       {/* the eye sits outside the label, so the field is still called just "Password" */}
@@ -58,15 +86,21 @@ export default function AuthPage({ mode }) {
       {signup && (
         <label className="check">
           <input type="checkbox" checked={form.consent} onChange={set('consent')} required />
-          {t('I agree that my quiz results and progress are stored and shown only to me and my session partners.')}
+          {t(teacher ? 'I agree that my quiz results and progress are stored and shown only to me and my session partners, and my qualification and institution to people I am matched with.'
+            : 'I agree that my quiz results and progress are stored and shown only to me and my session partners.')}
         </label>
       )}
       {error && <p className="error" role="alert">{t(error)}</p>}
       <button disabled={busy}>{t(signup ? 'Sign up' : 'Log in')}</button>
       <p className="muted">
-        {signup ? <>{t('Already have an account?')} <Link to="/login">{t('Log in')}</Link></>
-                : <>{t('New here?')} <Link to="/signup">{t('Create an account')}</Link></>}
+        {signup ? <>{t('Already have an account?')} <Link to={`${base}/login`}>{t('Log in')}</Link></>
+                : <>{t('New here?')} <Link to={`${base}/signup`}>{t('Create an account')}</Link></>}
+      </p>
+      <p className="muted">
+        {teacher ? <>{t('Not a teacher?')} <Link to={`/${mode}`}>{t('Student page')}</Link></>
+                 : <>{t('Are you a teacher?')} <Link to={`/teacher/${mode}`}>{t('Teacher page')}</Link></>}
       </p>
     </form>
+    </div>
   )
 }

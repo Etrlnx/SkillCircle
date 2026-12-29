@@ -1,4 +1,5 @@
-# Runs the backend (:5000) and the frontend (:5173) together in this terminal. Ctrl+C stops both.
+# Development only: the backend (:5001) and the frontend (:5173) in this terminal. Ctrl+C stops both.
+# The public site is serve.ps1.
 $root = $PSScriptRoot
 $python = Join-Path $root '.venv\Scripts\python.exe'
 if (-not (Test-Path $python)) { Write-Error 'No .venv found: see CONTRIBUTING.md, "Setup".'; exit 1 }

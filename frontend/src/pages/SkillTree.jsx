@@ -37,6 +37,30 @@ function layout(nodes) {
   return { pos, width: 2 * PAD + depths * W + (depths - 1) * GAP_X, height: bottom + H + PAD }
 }
 
+// Tick what you've learned and take one test over all of it: more and deeper topics, more questions.
+function Subtopics({ node }) {
+  const t = useT()
+  const [chosen, setChosen] = useState([])
+  const flip = (id) => setChosen(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id])
+  const count = node.subtopics.filter((s) => chosen.includes(s.id)).reduce((n, s) => n + s.depth + 1, 0)
+  return (
+    <fieldset>
+      <legend>{t("Topics you've learned")}</legend>
+      {node.subtopics.map((s) => (
+        <label className="check option" key={s.id}>
+          <input type="checkbox" checked={chosen.includes(s.id)} onChange={() => flip(s.id)} />
+          {s.name}
+        </label>
+      ))}
+      {count > 0 && (
+        <Link to={`/quiz/unified?skill=${node.id}&topics=${chosen.join(',')}`}>
+          {t('Unified test ({count} questions)', { count })}
+        </Link>
+      )}
+    </fieldset>
+  )
+}
+
 export default function SkillTree() {
   const t = useT()
   const [data, setData] = useState(null)
@@ -94,7 +118,6 @@ export default function SkillTree() {
   return (
     <div className="tree-page">
       <section className="card tree-card">
-        <h1>{t('Skill tree')}</h1>
         <p className="muted">
           {t('Prerequisites are on the left. Click a skill to see what you need first.')}
           {noMastery && ` ${t('Mastery comes from quizzes: pick a skill and take its placement quiz.')}`}
@@ -152,6 +175,8 @@ export default function SkillTree() {
             <p className="row">
               <Link to={`/quiz/placement?skill=${node.id}`}>{t('Placement quiz')}</Link>
               <Link to={`/quiz/practice?skill=${node.id}`}>{t('Practice')}</Link>
+              {node.mastered && <Link to={`/quiz/teach?skill=${node.id}`}>{t('Teaching test')}</Link>}
+              {node.subtopics.length > 0 && <Subtopics key={node.id} node={node} />}
             </p>
             <h3>{t('Prerequisites not mastered yet')}</h3>
             {node.missing.length ? (

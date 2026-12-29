@@ -49,6 +49,55 @@ class User(db.Model):
     __table_args__ = (one_of("role", ROLES),)
 
 
+class Teacher(db.Model):
+    """A teacher account: a row means the user signed up on the teacher page. Nothing in it is verified. A table
+    of its own, as there are no migrations to add a role."""
+    __tablename__ = "teachers"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    qualification = db.Column(db.String(100), nullable=False)
+    institution = db.Column(db.String(100), nullable=False, default="")
+
+
+def account_of(user_id):
+    """What others may see of a teacher account, or None for a student."""
+    t = db.session.get(Teacher, user_id)
+    return dict(qualification=t.qualification, institution=t.institution) if t else None
+
+
+# ---- pricing (nothing is charged yet) ---------------------------------------------------------
+
+class TeacherLevel(db.Model):
+    """The price level an admin gave a teacher account; the lowest level without a row."""
+    __tablename__ = "teacher_levels"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    level = db.Column(db.Integer, nullable=False)
+
+
+class DiscountOffer(db.Model):
+    """Present when the teacher agreed to give the prerequisite discount."""
+    __tablename__ = "discount_offers"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+
+
+class PriceChange(db.Model):
+    """Every saved set of rates, never edited: the latest one is in force and the rest are the history."""
+    __tablename__ = "price_changes"
+    id = db.Column(db.Integer, primary_key=True)
+    at = db.Column(db.DateTime, nullable=False, default=now)
+    admin_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
+    settings = db.Column(db.JSON, nullable=False)
+
+
+class SessionPrice(db.Model):
+    """The price locked when a session with a teacher account was booked, in whole rupees."""
+    __tablename__ = "session_prices"
+    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id", ondelete="CASCADE"), primary_key=True)
+    level = db.Column(db.Integer, nullable=False)
+    per_hour = db.Column(db.Integer, nullable=False)
+    total = db.Column(db.Integer, nullable=False)
+    discount = db.Column(db.Integer, nullable=False, default=0)  # percent taken off
+
+
 class StudentProfile(db.Model):
     __tablename__ = "student_profiles"
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
@@ -172,6 +221,41 @@ class SessionExam(db.Model):
     """Present when the teacher turned exam mode on for a session's pre- and post-quiz; off without a row."""
     __tablename__ = "session_exams"
     session_id = db.Column(db.Integer, db.ForeignKey("sessions.id", ondelete="CASCADE"), primary_key=True)
+
+
+class TeachingQuiz(db.Model):
+    """Marks a quiz as a teaching test. Its kind stays "placement", as there are no migrations to add one."""
+    __tablename__ = "teaching_quizzes"
+    quiz_id = db.Column(db.Integer, db.ForeignKey("quizzes.id", ondelete="CASCADE"), primary_key=True)
+    passed = db.Column(db.Boolean)  # no value until it is answered; a void attempt never gets one
+
+
+def passed_teaching(user_id, skill_id):
+    """Whether the user has passed the teaching test for this skill."""
+    return db.session.query(TeachingQuiz.quiz_id).join(Quiz, Quiz.id == TeachingQuiz.quiz_id).filter(
+        Quiz.user_id == user_id, Quiz.skill_id == skill_id, TeachingQuiz.passed).first() is not None
+
+
+def grant_teaching_pass(user_id, skill_id):
+    """A passed teaching test without taking one, for demo accounts and tests. The caller commits."""
+    quiz = Quiz(user_id=user_id, skill_id=skill_id, kind="placement", question_ids=[], submitted_at=now())
+    db.session.add(quiz)
+    db.session.flush()
+    db.session.add(TeachingQuiz(quiz_id=quiz.id, passed=True))
+
+
+class QuestionSubtopic(db.Model):
+    """Which part of its skill a question tests (synthetic/subtopics.json); untagged without a row."""
+    __tablename__ = "question_subtopics"
+    question_id = db.Column(db.Integer, db.ForeignKey("question_bank.id", ondelete="CASCADE"), primary_key=True)
+    subtopic = db.Column(db.String(30), nullable=False)
+
+
+class UnifiedQuiz(db.Model):
+    """Marks a placement as a unified test over the subtopics the user says they learned."""
+    __tablename__ = "unified_quizzes"
+    quiz_id = db.Column(db.Integer, db.ForeignKey("quizzes.id", ondelete="CASCADE"), primary_key=True)
+    subtopics = db.Column(db.JSON, nullable=False)
 
 
 class Mastery(db.Model):
@@ -299,6 +383,31 @@ class Report(db.Model):
     status = db.Column(db.String(10), nullable=False, default="open")
     created_at = db.Column(db.DateTime, nullable=False, default=now)
     __table_args__ = (one_of("status", ("open", "resolved")),)
+
+
+class TicketDetail(db.Model):
+    """What a help ticket (a Report) has beyond the report: its session and the admin's reply."""
+    __tablename__ = "ticket_details"
+    report_id = db.Column(db.Integer, db.ForeignKey("reports.id", ondelete="CASCADE"), primary_key=True)
+    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id", ondelete="SET NULL"))
+    reply = db.Column(db.Text)
+    block_advised = db.Column(db.Boolean, nullable=False, default=False)  # the teacher says to block the topic
+
+
+class TopicDecision(db.Model):
+    """An admin's ruling on one learner in one topic: blocked, or the warnings up to `at` cleared."""
+    __tablename__ = "topic_decisions"
+    learner_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), primary_key=True)
+    blocked = db.Column(db.Boolean, nullable=False)
+    at = db.Column(db.DateTime, nullable=False, default=utc_now)
+
+
+class Setting(db.Model):
+    """A choice an admin makes for the whole site, such as which model to ask first."""
+    __tablename__ = "settings"
+    key = db.Column(db.String(30), primary_key=True)
+    value = db.Column(db.String(30), nullable=False)
 
 
 class Block(db.Model):

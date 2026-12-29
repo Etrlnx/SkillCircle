@@ -1,19 +1,34 @@
 """Bayesian Knowledge Tracing with fixed parameters (README "Assessment").
 
-mastery = P(student knows the skill), updated after every answer. Pure logic.
+mastery = P(student knows the skill), updated after every quiz. Pure logic.
 """
 LEARN, GUESS, SLIP = 0.15, 0.2, 0.1
 PLACEMENT_PRIOR = 0.3   # before the first placement answer
 PREREQ_MARGIN = 0.15    # a skill's mastery can't exceed its weakest prerequisite by more than this
+PRIOR_CEILING = 0.99    # no earlier result is so sure that a later quiz can't move it
 
 
-def update(p, correct):
-    """One BKT step: Bayes on the answer, then the chance the student learned from it."""
+def observe(p, correct):
+    """Bayes on one answer."""
     if correct:
-        known = p * (1 - SLIP) / (p * (1 - SLIP) + (1 - p) * GUESS)
+        return p * (1 - SLIP) / (p * (1 - SLIP) + (1 - p) * GUESS)
+    return p * SLIP / (p * SLIP + (1 - p) * (1 - GUESS))
+
+
+def grade(p, kind, answers):
+    """Mastery after a whole quiz. p: the stored estimate, None if the skill was never assessed.
+
+    Nobody learns between two questions of a quiz that shows no answers, so the learning step is not applied
+    per answer: the order of the answers doesn't matter. A placement measures afresh from the prior; a pre- or
+    post-quiz starts from the stored estimate after one learning step, for what happened since.
+    """
+    if kind == "placement" or p is None:
+        p = PLACEMENT_PRIOR
     else:
-        known = p * SLIP / (p * SLIP + (1 - p) * (1 - GUESS))
-    return known + (1 - known) * LEARN
+        p = min(p + (1 - p) * LEARN, PRIOR_CEILING)
+    for correct in answers:
+        p = observe(p, correct)
+    return p
 
 
 def apply_cap(raw, tree):

@@ -69,7 +69,7 @@ function FreeHours({ free, setFree }) {
 const TARGETS = { 3: 'Comfortable', 4: 'Confident', 5: 'Expert' }
 
 // One list of skill rows (to teach or to learn), each a skill plus a level.
-function SkillRows({ title, rows, setRows, skills, levelKey, levels, exclude, needQuiz, warnPrereqs }) {
+function SkillRows({ title, rows, setRows, skills, levelKey, levels, exclude, needQuiz, warnPrereqs, passed }) {
   const t = useT()
   const used = new Set([...rows.map((r) => r.skill), ...exclude])
   const free = skills.filter((s) => !used.has(s.id))
@@ -93,6 +93,9 @@ function SkillRows({ title, rows, setRows, skills, levelKey, levels, exclude, ne
                 {Object.entries(levels).map(([v, label]) => <option key={v} value={v}>{t(label)}</option>)}
               </select>
               {needQuiz.includes(row.skill) && <Link to={`/quiz/placement?skill=${row.skill}`}>{t('Take quiz')}</Link>}
+              {passed && skill.mastered && !passed.includes(row.skill) && (
+                <Link to={`/quiz/teach?skill=${row.skill}`}>{t('Take teaching test')}</Link>
+              )}
               <button type="button" className="link" onClick={() => setRows(rows.filter((_, j) => j !== i))}>{t('Remove')}</button>
             </div>
             {first.length > 0 && (
@@ -117,6 +120,31 @@ function SkillRows({ title, rows, setRows, skills, levelKey, levels, exclude, ne
         </button>
       )}
     </fieldset>
+  )
+}
+
+// The help tickets you opened, with the admins' replies.
+function Tickets() {
+  const t = useT()
+  const [tickets, setTickets] = useState([])
+  useEffect(() => { api('/reports').then(setTickets).catch(() => {}) }, [])
+
+  if (tickets.length === 0) return null
+  return (
+    <section className="card">
+      <h2>{t('My tickets')}</h2>
+      <ul className="list">
+        {tickets.map((r) => (
+          <li key={r.id} className="session">
+            <strong>{r.reported}</strong> <span className={r.status === 'open' ? 'warn' : 'ok'}>
+              {t(r.status === 'open' ? 'Waiting for a reply' : 'Resolved')}
+            </span>
+            <p className="prompt">{r.reason}</p>
+            {r.reply && <p className="prompt">{t('Reply: {reply}', { reply: r.reply })}</p>}
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -161,6 +189,7 @@ export default function Profile() {
   const [form, setForm] = useState(null)
   const [status, setStatus] = useState({})
   const [needQuiz, setNeedQuiz] = useState([])
+  const [passed, setPassed] = useState([])
   const [streak, setStreak] = useState(0)
 
   useEffect(() => {
@@ -168,10 +197,12 @@ export default function Profile() {
       setSkills(tree.nodes)
       setStreak(me.streak)
       setNeedQuiz(p.placement_needed)
+      setPassed(p.teaching_passed)
       setForm({
         name: p.name,
         education_level: p.education_level,
         show_streak: p.show_streak,
+        teacher: p.teacher, // null for students
         spoken: new Set(p.languages.map((l) => l.language)),
         availability: new Set(p.availability.map(([d, s]) => `${d}-${s}`)),
         offered: p.offered,
@@ -199,6 +230,7 @@ export default function Profile() {
           name: form.name,
           education_level: form.education_level,
           show_streak: form.show_streak,
+          teacher: form.teacher,
           languages: [...form.spoken].map((language) => ({ language })),
           availability: [...form.availability].map((k) => k.split('-').map(Number)),
         },
@@ -217,13 +249,34 @@ export default function Profile() {
   return (
     <>
     <form className="card" onSubmit={save}>
-      <h1>{t('Your profile')}</h1>
       <label>{t('Name')}<input value={form.name} onChange={(e) => set({ name: e.target.value })} required maxLength={100} /></label>
-      <label>
-        {t('Education level')}
-        <input value={form.education_level} placeholder={t('e.g. B.Tech CSE, year 2')} maxLength={100}
-               onChange={(e) => set({ education_level: e.target.value })} />
-      </label>
+      {form.teacher ? (
+        <fieldset>
+          <legend>{t('Teacher account (not verified)')}</legend>
+          <label>
+            {t('Qualification')}
+            <input value={form.teacher.qualification} required maxLength={100} placeholder={t('e.g. M.Tech, PhD')}
+                   onChange={(e) => set({ teacher: { ...form.teacher, qualification: e.target.value } })} />
+          </label>
+          <label>
+            {t('College or institution')}
+            <input value={form.teacher.institution} maxLength={100}
+                   onChange={(e) => set({ teacher: { ...form.teacher, institution: e.target.value } })} />
+          </label>
+          <p className="muted">{t('Your price level is {level} of 3. An admin sets it.', { level: form.teacher.level })}</p>
+          <label className="check">
+            <input type="checkbox" checked={form.teacher.offers_discount}
+                   onChange={(e) => set({ teacher: { ...form.teacher, offers_discount: e.target.checked } })} />
+            {t('Give the prerequisite discount to students who have mastered every prerequisite')}
+          </label>
+        </fieldset>
+      ) : (
+        <label>
+          {t('Education level')}
+          <input value={form.education_level} placeholder={t('e.g. B.Tech CSE, year 2')} maxLength={100}
+                 onChange={(e) => set({ education_level: e.target.value })} />
+        </label>
+      )}
 
       <fieldset>
         <legend>{t('Streak')}</legend>
@@ -251,9 +304,10 @@ export default function Profile() {
 
       <SkillRows title="Skills I can teach" rows={form.offered} setRows={(offered) => set({ offered })}
                  skills={skills} levelKey="reported_level" levels={levels} exclude={form.goals.map((g) => g.skill)}
-                 needQuiz={form.offered.map((o) => o.skill)} warnPrereqs />
+                 needQuiz={form.offered.map((o) => o.skill).filter((id) => !skills.find((s) => s.id === id).mastered)}
+                 passed={passed} warnPrereqs />
       <p className="muted">
-        {t('You can only teach a skill at 85% mastery: take its quiz (prerequisites first) before adding it here.')}{' '}
+        {t('To teach a skill, reach 85% mastery in its quiz (prerequisites first), then pass its teaching test. Skills without a passed test get no new requests.')}{' '}
         <Link to="/skills">{t('Open the skill tree')}</Link>
       </p>
       <SkillRows title="Skills I want to learn" rows={form.goals} setRows={(goals) => set({ goals })}
@@ -264,6 +318,7 @@ export default function Profile() {
       {status.saved && <p className="ok" role="status">{t('Saved.')}</p>}
       <button>{t('Save profile')}</button>
     </form>
+    <Tickets />
     <Blocked />
     </>
   )

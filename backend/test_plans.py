@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from backend import generator, plans
 from backend.generator import GenerationError, write_activities
-from backend.models import LearningSession, Mastery, SessionMastery, StudyPlan, db
+from backend.models import LearningSession, Mastery, SessionMastery, StudyPlan, User, db
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 from backend.test_matching import person
 
@@ -224,3 +224,33 @@ def test_ollama_then_groq_then_gemini(monkeypatch):
     with pytest.raises(GenerationError, match="Ollama.*Groq.*Gemini"):
         write_activities("SQL", steps)
     assert not any("a@b.edu" in body for body in sent)
+
+
+def test_the_admin_puts_gemini_first_and_unknown_names_are_never_sent(app, monkeypatch):
+    client = app.test_client()
+    uid = signup(client).json["id"]
+    with app.app_context():
+        db.session.get(User, uid).role = "admin"
+        db.session.commit()
+    url = "/api/admin/ai-provider"
+    assert client.get(url).json == dict(provider="ollama")
+    assert client.put(url, json=dict(provider="gemini")).status_code == 409   # no key on the server
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    assert client.put(url, json=dict(provider="gemini")).status_code == 200
+
+    asked = []
+
+    def post(body, url=generator.URL, headers=None, timeout=0):
+        asked.append(url)
+        raise OSError("down")
+
+    monkeypatch.setattr(generator, "_post", post)
+    with app.app_context():
+        with pytest.raises(GenerationError):
+            write_activities("SQL", [dict(skill="sql", name="SQL", hours=1)])
+        assert asked == [generator.GEMINI_URL, generator.URL]
+        asked.clear()
+        for goal, step in (("lee@x.ac.in", "SQL"), ("SQL", "lee@x.ac.in")):
+            with pytest.raises(GenerationError, match="not sent"):
+                write_activities(goal, [dict(skill="sql", name=step, hours=1)])
+        assert asked == []

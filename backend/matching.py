@@ -7,16 +7,18 @@ under it move no credits.
 from flask import Blueprint, abort, g, jsonify
 
 from core.credits import SWAP_MAX_GAP_HOURS
-from core.matching import (availability_overlap, eligible, goal_fit, is_beginner, level_fit, match_score,
-                           reliability, teaching_factor, top_reasons)
+from core.matching import (MIN_RATINGS, availability_overlap, eligible, goal_fit, is_beginner, level_fit,
+                           match_score, rating_factor, reliability, teaching_factor, top_reasons)
 
 from .api import mastery_of
 from .auth import json_body, login_required
 from .models import (ExchangeCycle, ExchangeCycleMember, LearningGoal, LearningSession, MatchRequest, Skill,
-                     SkillOffered, UserLanguage, db, locked, now)
+                     SkillOffered, UserLanguage, account_of, db, locked, now, passed_teaching)
 from .notifications import notify
+from .pricing import quote
 from .safety import blocked, name_of
-from .sessions import (OUTCOMES, active_swap, booking_block, cancel_upcoming, confirmed_sessions, end_cycle, shown_streak,
+from .sessions import (OUTCOMES, active_swap, booking_block, cancel_upcoming, confirmed_sessions, end_cycle,
+                       ratings_of, shown_streak,
                        slots_of, teaching_record)
 
 bp = Blueprint("matching", __name__, url_prefix="/api")
@@ -37,6 +39,9 @@ def fits(teacher_id, learner_id, skill_id):
     """
     return (teacher_id != learner_id and not blocked(teacher_id, learner_id)
             and db.session.get(SkillOffered, (teacher_id, skill_id)) is not None
+            and passed_teaching(teacher_id, skill_id)
+            # teacher accounts learn only from other teacher accounts; students may learn from either
+            and (account_of(learner_id) is None or account_of(teacher_id) is not None)
             and eligible(mastery_of(teacher_id).get(skill_id, 0.0), mastery_of(learner_id).get(skill_id, 0.0),
                          languages_of(teacher_id), languages_of(learner_id)))
 
@@ -70,16 +75,22 @@ def ranked_teachers(learner_id, goal):
         teacher_mastery = mastery_of(uid)[skill_id]
         attendance, taught = reliability_of(uid)
         record = teaching_record(uid, skill_id)
+        ratings = ratings_of(uid)
+        rated = len(ratings) >= MIN_RATINGS
         factors = dict(teaching=teaching_factor(record["score"], record["scored"]),
                        level_fit=level_fit(teacher_mastery, learner_mastery), reliability=attendance,
                        availability=availability_overlap(learner_slots, slots_of(uid)),
-                       goal_fit=goal_fit(teacher_mastery, goal.target_level))
+                       goal_fit=goal_fit(teacher_mastery, goal.target_level), rating=rating_factor(ratings))
         # a factor with no history behind it (or learners who didn't improve) still scores, but is no reason
-        unproven = {"reliability": not taught, "teaching": not (record["scored"] and record["score"] > 0)}
+        unproven = {"reliability": not taught, "teaching": not (record["scored"] and record["score"] > 0),
+                    "rating": not (rated and sum(ratings) / len(ratings) > 3)}
         shown = {k: v for k, v in factors.items() if not unproven.get(k)}
         # factor values stay on the server: they would reveal the teacher's mastery
-        teachers.append(dict(teacher_id=uid, name=name_of(uid), score=round(match_score(factors, beginner)),
+        teachers.append(dict(teacher_id=uid, name=name_of(uid), account=account_of(uid),
+                             price=quote(uid, learner_id, skill_id), score=round(match_score(factors, beginner)),
                              reasons=top_reasons(shown, beginner), mutual=mutual_skills(learner_id, uid),
+                             rating=round(sum(ratings) / len(ratings), 1) if rated else None,
+                             rating_count=len(ratings) if rated else 0,
                              streak=shown_streak(uid)))  # 0 unless the teacher shares it
     return sorted(teachers, key=lambda t: (-t["score"], t["teacher_id"]))
 
@@ -142,7 +153,7 @@ def request_json(r):
     other = r.teacher_id if r.learner_id == g.user.id else r.learner_id
     # mutual: what the teacher wants that the learner could teach back, whoever is looking
     return dict(id=r.id, learner_id=r.learner_id, teacher_id=r.teacher_id, skill=r.skill_id, status=r.status,
-                name=name_of(other), swap=swap_state(r), swap_gap=SWAP_MAX_GAP_HOURS,
+                name=name_of(other), account=account_of(other), swap=swap_state(r), swap_gap=SWAP_MAX_GAP_HOURS,
                 mutual=mutual_skills(r.learner_id, r.teacher_id) if r.status in OPEN else [])
 
 

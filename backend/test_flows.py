@@ -24,6 +24,8 @@ def take(app, client, kind, right=True, **target):
         # the position of the right option as this quiz shows it
         key = [q["options"].index(b.options[b.answer_index]) for q, b in zip(quiz["questions"], banked)]
     answers = key if right else [(k + 1) % len(q["options"]) for k, q in zip(key, quiz["questions"])]
+    if quiz["exam"]:
+        client.post(f"/api/quizzes/{quiz['id']}/exam", json=dict(event="start"))
     r = client.post(f"/api/quizzes/{quiz['id']}/answers", json=dict(answers=answers))
     assert r.status_code == 200, r.json
     return r.json
@@ -37,6 +39,8 @@ def register(app, name, passes=(), teaches=(), wants=()):
     assert client.put("/api/profile", json=profile).status_code == 200
     for skill in passes:
         assert take(app, client, "placement", skill=skill)["mastery"] > 0.85
+    for skill in teaches:
+        assert take(app, client, "teach", skill=skill)["passed"]
     r = client.put("/api/profile/skills", json=dict(
         offered=[dict(skill=k, reported_level=4) for k in teaches],
         goals=[dict(skill=k, target_level=4) for k in wants]))
@@ -147,4 +151,4 @@ def test_ranking_follows_level_and_goal(app):
     [goal] = lee.get("/api/matches").json
     # beginner: (15 teaching + 20 x fit + 15 + 15 + 10 x goal) / 90, gaps 0.37 and 0.31 from 0.3
     # far: 15 + 15.3 + 30 + 10 = 70.3 -> 78;  near: 15 + 19.3 + 30 + 0 = 64.3 -> 71
-    assert [(t["teacher_id"], t["score"]) for t in goal["teachers"]] == [(far, 78), (near, 71)]
+    assert [(t["teacher_id"], t["score"]) for t in goal["teachers"]] == [(far, 75), (near, 69)]

@@ -1,0 +1,24 @@
+{
+  "python_basics": [
+    {"id": "types", "name": "Types and operators", "depth": 1},
+    {"id": "strings", "name": "Strings and syntax", "depth": 1},
+    {"id": "collections", "name": "Lists, dicts and unpacking", "depth": 2},
+    {"id": "control", "name": "Control flow and errors", "depth": 2},
+    {"id": "functions", "name": "Functions, scope and generators", "depth": 3},
+    {"id": "objects", "name": "Objects and mutability", "depth": 3}
+  ],
+  "sql": [
+    {"id": "querying", "name": "Selecting and filtering", "depth": 1},
+    {"id": "schema", "name": "Tables and constraints", "depth": 2},
+    {"id": "aggregation", "name": "Functions and grouping", "depth": 2},
+    {"id": "joins", "name": "Joins, subqueries and views", "depth": 2},
+    {"id": "transactions", "name": "Transactions", "depth": 3},
+    {"id": "performance", "name": "Indexes and performance", "depth": 3}
+  ],
+  "git": [
+    {"id": "commits", "name": "Staging and commits", "depth": 1},
+    {"id": "branches", "name": "Branches and merging", "depth": 2},
+    {"id": "remotes", "name": "Remotes and tags", "depth": 2},
+    {"id": "history", "name": "History and recovery", "depth": 3}
+  ]
+}

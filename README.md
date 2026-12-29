@@ -9,7 +9,7 @@ The project ships in two releases:
 
 - **MVP** — rule-based and explainable. Every decision can be traced by hand, so the whole team
   understands the system before the ML arrives.
-- **v2** — learned models (LambdaRank, fitted BKT) and optimal exchange clearing (ILP), each
+- **v2** — a learned model (fitted BKT) and optimal exchange clearing (ILP), each
   measured against the MVP's rule-based version as its baseline.
 
 **Contents:** [Problem](#problem-statement) · [Releases](#releases-at-a-glance) · [Getting started](#getting-started) · [Architecture](#architecture) · [MVP modules](#mvp-modules) · [v2](#v2-release) · [Evaluation](#evaluation)
@@ -30,10 +30,10 @@ The project ships in two releases:
 |---|---|---|
 | Skill tree | Prerequisite DAG from [synthetic/skills.json](synthetic/skills.json), readiness checks | LLM extraction of prerequisites for new skills, embedding dedup |
 | Assessment | LLM quiz generator → reviewed question bank; BKT with fixed parameters | BKT parameters fitted with `pyBKT`, validated on ASSISTments |
-| Matching | Weighted rule-based score with hard filters and shown reasons | LightGBM LambdaRank on the same features; MVP score is the baseline |
+| Matching | Weighted rule-based score with hard filters and shown reasons | No change planned |
 | Exchange | Mutual (2-person) and 3-person cycles, greedy selection | ILP clearing with fairness terms |
 | Credits & hours | Ledger, confirmed learning hours, capped rating multiplier, graduation and stall rules | Learning gain in the multiplier; balances in the ILP fairness objective |
-| Teaching effectiveness | Average learning gain per teacher per topic | Shrinkage for teachers with few sessions; LambdaRank feature |
+| Teaching effectiveness | Average learning gain per teacher per topic | Shrinkage for teachers with few sessions |
 | AI tools | Quiz generator; study plan generator that walks the skill tree and names a peer per step | Study plan re-plans as mastery changes |
 
 ## Getting started
@@ -61,7 +61,7 @@ cd frontend; npm install; npm run dev
 ```
 
 Then open http://localhost:5173. Or build the frontend once (`npm run build` in `frontend/`) and
-Flask serves everything at http://localhost:5000.
+Flask serves everything at http://localhost:5001.
 
 **Upgrading a database from before one-hour slots:** the app refuses to start on it. Stop the app, then run
 the script below (add the database file as an argument if it isn't `instance/skillcircle.db`). It saves a
@@ -82,7 +82,7 @@ python tools/convert_slots.py
 | Backend | Python Flask |
 | Database | SQLite via SQLAlchemy (skill graph as an adjacency table) |
 | MVP logic | Plain Python in `core/`: skill tree (graphlib), BKT update, rule-based score, cycle finding (NetworkX) |
-| v2 ML | LightGBM, pyBKT, PuLP, PyTorch (optional DKT) |
+| v2 ML | pyBKT, PuLP, PyTorch (optional DKT) |
 | LLM | Qwen 3.5 9B locally with Ollama, then Groq, then Gemini: quiz generation, study-plan activities; v2: prerequisite extraction |
 
 ### Project workflow
@@ -130,8 +130,8 @@ A React app. Every page can be shown in English, Hindi or Tamil.
 
 ```mermaid
 flowchart TD
-    U([Student or admin]) --> APP[React app<br/>Vite + React Router]
-    APP --> AUTH[Login / sign-up]
+    U([Student, teacher or admin]) --> APP[React app<br/>Vite + React Router]
+    APP --> AUTH[Student and teacher<br/>login / sign-up]
     APP --> ST[Student pages]
     APP --> AD[Admin pages]
     AUTH & ST & AD -->|API requests| API[Flask backend]
@@ -159,7 +159,7 @@ flowchart LR
 ```
 
 In development the app runs on http://localhost:5173. After `npm run build`, Flask serves it on
-http://localhost:5000.
+http://localhost:5001.
 
 ### Backend
 
@@ -260,7 +260,6 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    LGB[LightGBM<br/>LambdaRank] -.->|replaces hand-set weights| CM[core/matching.py]
     BKT2[pyBKT fitted BKT<br/>optional PyTorch DKT] -.->|replaces fixed parameters| CB[core/bkt.py]
     ILP[PuLP ILP clearing] -.->|replaces greedy selection| CE[core/exchange.py]
 ```
@@ -283,6 +282,7 @@ Main relationships, split by area (conceptual; [backend/models.py](backend/model
 erDiagram
     direction LR
     Users ||--o| StudentProfiles : has
+    Users ||--o| Teachers : "may be"
     Users ||--o{ UserLanguages : speaks
     Users ||--o{ Availability : sets
     Users ||--o{ Notifications : receives
@@ -345,6 +345,20 @@ erDiagram
     Users ||--o{ CreditLedger : owns
 ```
 
+## Pricing
+
+A session with a **teacher account** has a price in rupees; a student who teaches has none. **Nothing is charged:**
+payments are not built, so credits work as they did.
+
+- Price per hour = rate for the teacher's level (1 to 3) × multiplier for the course band (difficulty under 0.4
+  basic, under 0.6 intermediate, otherwise advanced), no more than a cap. Quiz scores do not set it.
+- An admin edits the rates, multipliers, cap and discount, and sets each teacher's level. A teacher starts at level
+  1: a typed qualification is not verified, so it sets no price. Past rates are kept.
+- Defaults are placeholders: ₹200 / 300 / 450, multipliers 1 / 1.25 / 1.5, cap ₹750, discount 10%.
+- **Prerequisite discount:** off the price when the learner has mastered every prerequisite of the course, the
+  teacher has agreed and an admin allows it. A course with no prerequisites has none.
+- The price is locked when the session is booked. Sessions that are part of a swap have none.
+
 ## MVP modules
 
 ### 1. Profiles and skill tree
@@ -370,26 +384,40 @@ not ready is shown which prerequisites to learn first.
   so before and after quizzes are comparable.
 - **Placement quiz** when a student adds a skill (to teach or to learn).
 - **Pre- and post-session quiz** (3 and 5 questions) for every session.
-- **BKT** updates P(student knows skill) after each answer. MVP uses fixed parameters per skill
-  (prior from placement, learn 0.15, guess 0.2, slip 0.1), so juniors can follow each update by hand.
+- **BKT** updates P(student knows skill) after each quiz. MVP uses fixed parameters (prior 0.3, learn 0.15,
+  guess 0.2, slip 0.1), so juniors can follow each update by hand. Each answer is weighed with Bayes' rule, and
+  the learning step is applied once between quizzes, not between answers, so their order doesn't matter.
 - A child skill's mastery is capped by its prerequisites (prerequisite mastery + 0.15).
 
 **Mastery thresholds** (one number, easy to reason about):
 
 | Mastery | Meaning |
 |---|---|
-| ≥ 0.85 | **Mastered**: may list the skill to teach; no more learner sessions in it ("graduated") |
+| ≥ 0.85 | **Mastered**: may take the teaching test; no more learner sessions in it ("graduated") |
 | < 0.85 | Learner in that skill |
 
-Self-reported levels are kept for display only; listing a skill to teach requires the quiz.
+Self-reported levels are kept for display only.
 
-**Quiz rules.** A placement quiz starts from a 0.3 prior. Every quiz shows its questions and their options in
+**Teaching test.** Listing a skill to teach needs mastery and then a teaching test: 10 questions, medium and
+hard, at least 8 correct (a guesser passes about 0.04% of the time). It runs in exam mode, has its own 3 tries
+a week and leaves mastery alone. Teachers listed before the test existed keep their booked sessions and swaps
+but get no new requests until they pass. A skill with fewer than 10 medium and hard questions is filled up
+with others, so bank more for those.
+
+**Unified test.** Python Basics, SQL and Git are split into subtopics
+([synthetic/subtopics.json](synthetic/subtopics.json)). The learner ticks the ones they know and takes one
+test: depth + 1 questions for each. It counts as a placement (exam mode, the same 3 tries), and mastery can't
+pass the share of the skill's depth that was tested. Questions get their subtopic from a `subtopic` field in
+the imported file.
+
+**Quiz rules.** A placement quiz starts from the 0.3 prior and replaces the estimate (7 of 10 right is
+enough for mastery, 6 is not). Every quiz shows its questions and their options in
 a new order.
 
 | Rule | How it works |
 |---|---|
 | Placement length | 10 questions. 5 for Spanish, Japanese, guitar, music theory, public speaking, Figma, UI/UX and Photoshop. 20 for Machine Learning, Deep Learning, NLP and Computer Vision (4 or more skills underneath), 8 of them hard. A long quiz opens once 10 questions are approved |
-| Retake | Any time. After a score of half or less, the next placement repeats the questions missed and fills up with others, new ones first. Above half, it is a fresh draw |
+| Retake | 3 placements per skill in any 7 days, voided ones included. After a score of half or less, the next placement repeats the questions missed and fills up with others, new ones first. Above half, it is a fresh draw |
 | Practice | Always the same 5 questions of a skill (its first 5 approved). Not scored; shows answers and explanations. Placement and session quizzes avoid them while the bank has enough others; if an open quiz uses any, practice waits until it is submitted |
 | Session quizzes | The pre-quiz closes when the session starts and the post-quiz opens when it ends. Questions not asked before come first |
 | Exam mode | Always on for a placement; a teacher can turn it on for a session's two quizzes until the pre-quiz is opened; a student can switch it on and off in practice |
@@ -437,7 +465,8 @@ or cancelled, its hours stay reserved out of the learner's balance.
 | Situation | Signal | What happens |
 |---|---|---|
 | Mastered | Mastery ≥ 0.85 | Graduated: can't book learner sessions in the topic; prompted to teach it for credits |
-| Stuck | Hours ≥ expected hours and mastery rose < 0.1 over the last 3 sessions | Not banned. The app shows weak prerequisites, regenerates the study plan and suggests another teacher. New sessions unlock after the learner passes the weakest prerequisite's quiz (mastery ≥ 0.85); with no weak prerequisite, booking stays open. |
+| Stuck | Hours ≥ expected hours and mastery rose < 0.1 over the last 3 sessions | The app shows weak prerequisites, regenerates the study plan and suggests another teacher. New sessions unlock after the learner passes the weakest prerequisite's quiz (mastery ≥ 0.85); with no weak prerequisite, booking stays open. |
+| Warned | A session after the expected hours that raised mastery by < 0.1, had no post-quiz 48 hours after it ended (or a voided one), or that the learner did not attend. Cancelled sessions and teacher no-shows don't count. A session starts from the mastery at booking or the best result of an earlier one, whichever is higher, so booking ahead earns nothing | The learner is told each time. The third blocks the topic: no more requests or bookings. The teacher sees the learner's quiz scores and can recommend blocking sooner; an admin decides. The learner can appeal with a help ticket. |
 
 ### 4. Matching (rule-based)
 
@@ -445,7 +474,9 @@ or cancelled, its hours stay reserved out of the learner's balance.
 1. have mastered the skill (mastery ≥ 0.85),
 2. have mastery at least 0.2 above the learner's,
 3. share at least one language with the learner,
-4. not be the learner, and the learner must not be graduated or stuck in that skill.
+4. not be the learner, and the learner must not be graduated, stuck or blocked in that skill,
+5. have passed the teaching test for it,
+6. hold a teacher account, if the learner holds one: teachers learn only from teachers.
 
 **Score** (0–100) from factors on a 0–1 scale. Learners are **beginners** in a topic while their
 hours are under 30% of its expected hours; beginners get the highest-rated explainers first.
@@ -457,6 +488,7 @@ hours are under 30% of its expected hours; beginners get the highest-rated expla
 | Reliability | Teacher's share of sessions attended (1 with none yet) | 15 | 15 |
 | Availability overlap | Shared free slots ÷ learner's free slots | 15 | 15 |
 | Goal fit | 1 if teacher mastery ≥ learner's target (level 3 / 4 / 5 = mastery 0.6 / 0.75 / 0.9), else 0 | 10 | 15 |
+| Rating | `(average − 1) / 4` of the teacher's settled reviews; 0.5 before 3. Shown on the match from 3 | 10 | 10 |
 
 The score is the weighted average of the factors. There is no language factor: a shared language is
 already a hard filter. Gain runs from -1 to 1, so it is moved onto 0-1; an unscored teacher counts as
@@ -481,21 +513,21 @@ the limit is paid with credits like any other. Booked sessions count as received
 confirmed count as taught. This limits the imbalance, it does not make time equal; stronger fairness
 rules are left for later (v2 exchange clearing).
 
-**Synthetic check** ([synthetic/evaluate_matching.py](synthetic/evaluate_matching.py), 511 searches in
+**Synthetic check** ([synthetic/evaluate_matching.py](synthetic/evaluate_matching.py), 572 searches in
 weeks 11-12, seed 42), expected values under the generator's own booking and learning formulas
 (`python synthetic/generate.py --seed 42`, then `python synthetic/evaluate_matching.py`):
 
-| | Subject only | Rules | Rules without teaching score |
-|---|---|---|---|
-| Searches with a teacher | 100% | 89% | 89% |
-| Acceptance | 62% | 61% | 60% |
-| Completion (of booked) | 72% | 74% | 74% |
-| Learning gain per completed session | 0.122 | 0.153 | 0.135 |
-| Total gain per 100 searches | 5.4 | 6.9 | 6.0 |
+| | Subject only | Rules | Without teaching score | Without rating |
+|---|---|---|---|---|
+| Searches with a teacher | 100% | 71% | 71% | 71% |
+| Acceptance | 62% | 48% | 47% | 48% |
+| Completion (of booked) | 72% | 75% | 75% | 75% |
+| Learning gain per completed session | 0.120 | 0.172 | 0.164 | 0.167 |
+| Total gain per 100 searches | 5.3 | 6.1 | 5.8 | 5.9 |
 
-Seeds 1 and 2 agree: more gain (about 15% more in total), slightly better completion, lower acceptance,
-and 2-23% of searches left with no teacher by the hard filters. The generator already assumes that
-mastery, free time and language matter, so this checks the rules against that world, not a real one.
+More gain and slightly better completion than subject-only matching, but lower acceptance, and the hard
+filters leave 29% of searches with no teacher. The generator already assumes that mastery, free time and
+language matter, so this checks the rules against that world, not a real one.
 
 ### 5. Teaching effectiveness
 
@@ -588,7 +620,6 @@ credits, so the learner can no longer pay.
 
 | Upgrade | What changes | Fixes |
 |---|---|---|
-| **LambdaRank** | LightGBM `LGBMRanker(objective="lambdarank")` learns factor weights from outcomes (0 ignored · 1 booked · 2 completed · 3 completed with good gain); position bias corrected | Hand-guessed weights |
 | **ILP exchange clearing** | One binary variable per cycle (length ≤ 3); maximise total score + fairness bonus (wait time, give/get balance); each student in ≤ 1 cycle per week; solved with PuLP | Greedy blocking, unfair selection |
 | **Fitted BKT** | `pyBKT` fits prior/learn/guess/slip per skill; checked on ASSISTments; DKT as an optional offline comparison | Hand-set parameters |
 | **Teaching score shrinkage** | Average gain pulled toward the overall mean for teachers with few sessions | Noisy scores from 3–5 question quizzes |
@@ -600,10 +631,16 @@ credits, so the learner can no longer pay.
 
 - **Sign-up:** email (any valid address for now; limit domains with `ALLOWED_EMAIL_SUFFIXES`; a
   verification email is still to do), with data-use consent.
+- **Teacher accounts:** teachers have their own sign-up and login pages and give a qualification and,
+  optionally, an institution. **Neither is verified** (there is no ID check yet), so the app labels them "not
+  verified". A teacher passes the same quiz and teaching test as anyone before teaching a skill. An email holds
+  one account, student or teacher. Students who pass the teaching test can still teach.
 - **Staying logged in:** a login survives closing the tab or browser, and ends after 30 minutes with no
   activity or on logout.
-- **Report:** a student can report anyone they can come across (a listed teacher, or a request, session or
-  cycle partner). Admins read and resolve reports; the person reported is not told.
+- **Help tickets:** a user can open a ticket about anyone they can come across (a listed teacher, or a request,
+  session or cycle partner), from a session if it is about one. An admin answers the oldest first (target: 2
+  days) and must write a reply to resolve it; the sender reads it under "My tickets". The person named is not
+  told. On a ticket about a session the admin can also block that learner's topic or clear its warnings.
 - **Block:** works both ways and holds on every way of pairing two people: matching, requests, cycles,
   booking and study plan peers. It cancels their open requests and upcoming sessions, dissolves cycles they
   share (with their upcoming free sessions, a third member's too), stops notifications between them and hides review comments from the person the block is against.
@@ -621,14 +658,17 @@ credits, so the learner can no longer pay.
   Counts are kept in memory, so they reset on restart. Behind a reverse proxy the server must be told the
   visitor's address, or every client shares the proxy's ([CONTRIBUTING.md](CONTRIBUTING.md#deploying)).
 - **Privacy:** quiz answers, mastery, progress, credits and study plans are only ever returned to their
-  owner. Sessions, with their place and review, go to the two people in them and to admins. Other students
+  owner, except that a session's teacher sees the learner's pre- and post-quiz scores for it. A teacher account's
+  qualification and institution are shown to people matched with it or in a request with it. Sessions, with their
+  place and review, go to the two people in them and to admins. Other students
   see a name, a match score with its reasons, and shared free times. The score and reasons are worked out
   from mastery, so they hint at it; the underlying values stay on the server.
 - **AI model:** quiz questions and study plan text come from a model on this machine (Ollama). If it fails,
-  Groq is used, then Gemini. Both are global services, so then skill names, goal names and study figures leave
-  the machine. Each call sends only what the request needs, never names, mobile numbers, emails, ID numbers
-  or text typed by users.
-- **Admin page:** reports, unsettled sessions, users, skills and question review. There is no way to suspend
+  Groq is used, then Gemini. An admin can put Gemini first instead. Both are global services, so then skill
+  names, goal names and study figures leave the machine. Each call sends only what the request needs, never
+  names, mobile numbers, emails, ID numbers or text typed by users, and a name that is not in the skill
+  catalogue stops the call.
+- **Admin page:** help tickets, unsettled sessions, users, skills, question review and which AI model to ask first. There is no way to suspend
   an account yet.
 
 ## Data strategy: synthetic campus
@@ -668,7 +708,7 @@ For another seed, give every script the same folder: `generate.py --seed 1 --out
 | Area | MVP | v2 |
 |---|---|---|
 | Functional | Registration, profiles, one-way / mutual matching, 3-cycle found, ranking follows the rules, booking, quiz results stored per user and skill, credit ledger balances | Same |
-| Matching | Rule-based score vs subject-only matching on synthetic data: acceptance and completion rate, learning gain | LambdaRank vs rule-based: NDCG@10, Precision@5 |
+| Matching | Rule-based score vs subject-only matching on synthetic data: acceptance and completion rate, learning gain | Same |
 | Assessment | Mastery correlation with synthetic truth | Fitted BKT vs fixed: next-answer AUC on ASSISTments |
 | Exchange | Students matched per week by greedy | ILP vs greedy: matches, total score, fairness, runtime |
 | Teaching score | Correlation with true teaching quality vs star ratings | Same with shrinkage |
@@ -747,7 +787,6 @@ tools/
   convert_slots.py   backs up and converts a database from three daily slots to hourly ones
 synthetic/
   skills.json        seed skill graph (prerequisite DAG)
-  questions.json     starter questions for all 35 skills, imported as pending
   generate.py        synthetic campus generator
   replay_credits.py  settles generated sessions with core/credits.py
   evaluate_*.py      teaching score, matching and cycle selection measured on synthetic data
@@ -761,7 +800,6 @@ synthetic/
 - Abraham, Blum, Sandholm. *Clearing Algorithms for Barter Exchange Markets.* ACM EC, 2007.
 - Corbett, Anderson. *Knowledge Tracing.* User Modeling and User-Adapted Interaction, 1994.
 - Piech et al. *Deep Knowledge Tracing.* NeurIPS, 2015.
-- Burges. *From RankNet to LambdaRank to LambdaMART.* Microsoft Research Tech Report, 2010.
 - Vygotsky. *Mind in Society* (zone of proximal development), 1978.
 - Hamilton, Ying, Leskovec. *GraphSAGE.* NeurIPS, 2017 (future scope).
 - He et al. *LightGCN.* SIGIR, 2020 (future scope).

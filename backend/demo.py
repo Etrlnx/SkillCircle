@@ -10,7 +10,8 @@ from werkzeug.security import generate_password_hash
 
 from .ledger import give_starter_credits
 from .models import (Availability, LearningGoal, LearningSession, Mastery, MatchRequest, Question, Quiz,
-                     QuizAttempt, SessionMastery, SkillOffered, StudentProfile, User, UserLanguage, db, now, utc_now)
+                     QuizAttempt, SessionMastery, SkillOffered, StudentProfile, User, UserLanguage, db,
+                     grant_teaching_pass, now, utc_now)
 
 MORNING, AFTERNOON, EVENING = range(6, 12), range(12, 16), range(16, 22)  # hours
 # name: (free hours every day, skills passed (prerequisites first), skills taught, skills wanted)
@@ -46,6 +47,8 @@ def seed_demo(password=None):
         db.session.add_all(Availability(user_id=uid, day=d, hour=h) for d in range(7) for block in slots for h in block)
         db.session.add_all(Mastery(user_id=uid, skill_id=k, p_known=0.95) for k in passed)
         db.session.add_all(SkillOffered(user_id=uid, skill_id=k, reported_level=4) for k in teaches)
+        for k in teaches:
+            grant_teaching_pass(uid, k)
         db.session.add_all(LearningGoal(user_id=uid, skill_id=k, target_level=4) for k in wants)
         give_starter_credits(uid)
 

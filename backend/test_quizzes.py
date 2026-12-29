@@ -4,8 +4,11 @@ import json
 import pytest
 
 from backend import quizzes
+from backend.api import SUBTOPICS
 from backend.generator import GenerationError, generate_questions
-from backend.models import Mastery, Question, QuizAttempt, SessionMastery, Skill, SkillOffered, User, db
+from backend.models import (Mastery, Question, QuestionSubtopic, Quiz, QuizAttempt, LearningSession, SessionMastery, Skill, SkillOffered, User, db,
+                            now)
+from backend.sessions import progress_made, starting_points
 from backend.test_api import app, client, signup  # noqa: F401  (app, client are fixtures)
 from backend.test_sessions import book, confirm, money, people, start
 
@@ -25,6 +28,8 @@ def ask(client, kind, **target):
 
 
 def answer(client, quiz, choices):
+    if quiz["exam"] and not quiz["started"]:
+        exam(client, quiz, "start")
     return client.post(f"/api/quizzes/{quiz['id']}/answers", json=dict(answers=choices))
 
 
@@ -49,6 +54,13 @@ def make_admin(app, user_id):
         db.session.commit()
 
 
+def age_quizzes(app):
+    """Move finished quizzes out of the retake window."""
+    with app.app_context():
+        Quiz.query.update({"submitted_at": now() - quizzes.PLACEMENT_WINDOW})
+        db.session.commit()
+
+
 def teach(client, skill):
     return client.put("/api/profile/skills", json=dict(offered=[dict(skill=skill, reported_level=5)]))
 
@@ -70,15 +82,35 @@ def test_placement_quiz_unlocks_teaching(app, client):
     result = answer(client, quiz, picks(quiz, [RIGHT] * 10)).json
     assert result["score"] == 10 and result["mastery"] > 0.85 and "review" not in result
     assert answer(client, quiz, [RIGHT] * 10).status_code == 409      # counted once
-    assert teach(client, "python_basics").status_code == 200
+    r = teach(client, "python_basics")
+    assert r.status_code == 409 and "teaching test" in r.json["error"]
+
+
+@pytest.mark.parametrize("right, passed", [(8, True), (7, False)])
+def test_the_teaching_test_needs_eight_of_ten_and_leaves_mastery_alone(app, client, right, passed):
+    signup(client)
+    bank(app, "python_basics", 30)
+    assert ask(client, "teach", skill="python_basics").status_code == 409        # not mastered yet
+    mastery = take(client, "placement", skill="python_basics").json["mastery"]
+    quiz = ask(client, "teach", skill="python_basics").json
+    assert quiz["kind"] == "teach" and quiz["exam"] and len(quiz["questions"]) == 10
+    assert "easy" not in {q["difficulty"] for q in quiz["questions"]}
+    result = answer(client, quiz, picks(quiz, [RIGHT] * right + [WRONG] * (10 - right))).json
+    assert result["passed"] is passed and result["mastery"] == mastery and "review" not in result
+    assert teach(client, "python_basics").status_code == (200 if passed else 409)
+    # its tries are counted apart from the placement's
+    for _ in range(2):
+        take(client, "teach", skill="python_basics")
+    assert ask(client, "teach", skill="python_basics").status_code == 429
+    assert ask(client, "placement", skill="python_basics").status_code == 201
 
 
 def test_first_answers_by_hand_and_a_low_score_repeats_what_was_missed(app, client):
     signup(client)
     bank(app, "python_basics", 10)
-    # ten wrong from the 0.3 prior: 0.19322 -> 0.17... settles near 0.17, far from mastered
+    # ten wrong from the 0.3 prior: each multiplies the odds by 1/8, with no learning step in between
     first = ask(client, "placement", skill="python_basics").json
-    assert 0.16 < answer(client, first, picks(first, [WRONG] * 10)).json["mastery"] < 0.19
+    assert answer(client, first, picks(first, [WRONG] * 10)).json["mastery"] < 0.001
     again = ask(client, "placement", skill="python_basics").json   # ten in the bank are still enough
     assert ids(again) == ids(first)
 
@@ -145,7 +177,8 @@ def test_prerequisites_cap_a_quiz_result(app, client):
     assert teach(client, "pandas").status_code == 409
     bank(app, "python_basics", 10)
     take(client, "placement", skill="python_basics")
-    assert teach(client, "pandas").status_code == 200                # the full estimate comes back
+    r = teach(client, "pandas")                                      # the full estimate comes back
+    assert r.status_code == 409 and "teaching test" in r.json["error"]
 
 
 def test_practice_is_not_scored_and_cannot_reveal_an_open_quiz(app, client):
@@ -293,6 +326,7 @@ def test_a_voided_attempt_does_not_change_what_the_next_placement_repeats(app, c
     answer(client, second, picks(second, [RIGHT] * 4 + [WRONG] * 6))
     third = ask(client, "placement", skill="python_basics").json
     strike_out(client, third)
+    age_quizzes(app)                                                     # the three tries are used up
     assert missed <= ids(ask(client, "placement", skill="python_basics").json)   # real misses still are
 
 
@@ -338,6 +372,28 @@ def test_session_quizzes_have_no_exam_mode_by_default(app):
     assert pre["exam"] is False and exam(learner, pre, "start").status_code == 400
 
 
+def test_placement_tries_are_rationed(app, client):
+    signup(client)
+    bank(app, "python_basics", 10)
+    strike_out(client, ask(client, "placement", skill="python_basics").json)   # a voided attempt counts
+    for _ in range(2):
+        assert take(client, "placement", WRONG, skill="python_basics").status_code == 200
+    r = ask(client, "placement", skill="python_basics")
+    assert r.status_code == 429 and "3 placement tries" in r.json["error"]
+    age_quizzes(app)
+    assert ask(client, "placement", skill="python_basics").status_code == 201
+
+
+def test_answers_are_refused_until_the_exam_is_started(app, client):
+    signup(client)
+    bank(app, "python_basics", 10)
+    quiz = ask(client, "placement", skill="python_basics").json
+    r = client.post(f"/api/quizzes/{quiz['id']}/answers", json=dict(answers=picks(quiz, [RIGHT] * 10)))
+    assert r.status_code == 409 and "not been started" in r.json["error"]
+    assert stored(app) == (0, [])
+    assert answer(client, quiz, picks(quiz, [RIGHT] * 10)).status_code == 200
+
+
 def fake_llm(questions, done_reason="stop"):
     reply = dict(done_reason=done_reason, message=dict(content=json.dumps(dict(questions=questions))))
     return lambda body: reply
@@ -355,10 +411,10 @@ def test_generator_keeps_only_usable_questions():
 
 def test_import_questions_command(app, tmp_path):
     run = app.test_cli_runner().invoke
-    assert "870 questions added" in run(args=["import-questions"]).output
+    assert "350 questions added" in run(args=["import-questions"]).output
     assert "0 questions added" in run(args=["import-questions"]).output          # re-running is safe
     with app.app_context():
-        assert Question.query.filter_by(status="pending").count() == 870          # a person approves them
+        assert Question.query.filter_by(status="pending").count() == 350          # a person approves them
         for skill in db.session.scalars(db.select(Skill.id)):
             assert Question.query.filter_by(skill_id=skill).count() >= 10      # one placement's worth
     good = dict(skill="git", difficulty="easy", prompt="New?", options=["a", "b"], answer_index=0)
@@ -367,9 +423,62 @@ def test_import_questions_command(app, tmp_path):
     result = run(args=["import-questions", "--file", str(bad)])
     assert result.exit_code == 1 and "question 2" in result.output
     with app.app_context():
-        assert Question.query.count() == 870                                    # nothing half-written
+        assert Question.query.count() == 350                                    # nothing half-written
         db.session.get(Question, 1).status = "rejected"
         db.session.commit()
-    assert "869 pending questions approved" in run(args=["import-questions", "--approve"]).output
+    assert "349 pending questions approved" in run(args=["import-questions", "--approve"]).output
     with app.app_context():
         assert db.session.get(Question, 1).status == "rejected"                  # a reviewer's no stands
+
+
+def test_a_unified_test_grows_with_its_topics_and_proves_only_what_it_covers(app, client):
+    signup(client)
+    topics = {t["id"]: t["depth"] for t in SUBTOPICS["python_basics"]}
+    with app.app_context():
+        for name in topics:
+            for n in range(6):
+                q = Question(skill_id="python_basics", difficulty="medium", prompt=f"{name} {n}?",
+                             options=["no", "yes"], answer_index=RIGHT, status="approved")
+                db.session.add(q)
+                db.session.flush()
+                db.session.add(QuestionSubtopic(question_id=q.id, subtopic=name))
+        db.session.commit()
+    for bad in ([], ["ghost"], "types"):
+        assert ask(client, "unified", skill="python_basics", subtopics=bad).status_code == 400
+
+    part = take(client, "unified", skill="python_basics", subtopics=["types", "objects"]).json
+    assert part["total"] == (topics["types"] + 1) + (topics["objects"] + 1)
+    assert part["mastery"] == pytest.approx((topics["types"] + topics["objects"]) / sum(topics.values()))
+
+    quiz = ask(client, "unified", skill="python_basics", subtopics=list(topics)).json
+    assert quiz["kind"] == "unified" and quiz["exam"] and len(quiz["questions"]) == sum(d + 1 for d in topics.values())
+    assert answer(client, quiz, picks(quiz, [RIGHT] * len(quiz["questions"]))).json["mastery"] > 0.85
+    assert take(client, "unified", skill="python_basics", subtopics=["types"]).json["mastery"] > 0.85  # not lowered
+    assert ask(client, "placement", skill="python_basics").status_code == 429                  # the same 3 tries
+
+
+def test_sessions_booked_together_are_each_judged_on_their_own_progress(app):
+    """Only the first of three teaches anything; booking all three first must not credit the others with it."""
+    learner, teacher, a, b = people(app)
+    bank(app, "pandas", 8)
+    with app.app_context():
+        db.session.add_all([Mastery(user_id=a, skill_id="python_basics", p_known=0.95),
+                            Mastery(user_id=a, skill_id="pandas", p_known=0.3)])
+        db.session.commit()
+    booked = [book(learner, b).json["id"] for _ in range(3)]
+    for sid in booked:
+        pre = ask(learner, "pre", session_id=sid).json
+        answer(learner, pre, picks(pre, [WRONG] * 3))
+    for sid, choice in zip(booked, (RIGHT, WRONG, RIGHT)):  # learned, slipped back, recovered
+        start(app, sid)
+        post = ask(learner, "post", session_id=sid).json
+        assert answer(learner, post, picks(post, [choice] * 5)).status_code == 200
+    for sid in booked:  # confirmed only at the end
+        confirm(learner, sid)
+        confirm(teacher, sid)
+
+    with app.app_context():
+        starts = starting_points(a, "pandas")
+        first, second, third = (progress_made(db.session.get(LearningSession, sid), starts[sid])[1]
+                                for sid in booked)
+    assert first > 0.5 and second < 0 and third < 0.1

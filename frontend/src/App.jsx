@@ -8,6 +8,7 @@ import Dashboard from './pages/Dashboard.jsx'
 import Home from './pages/Home.jsx'
 import Matches from './pages/Matches.jsx'
 import Notifications from './pages/Notifications.jsx'
+import PageHead from './PageHead.jsx'
 import Profile from './pages/Profile.jsx'
 import Quiz from './pages/Quiz.jsx'
 import Review from './pages/Review.jsx'
@@ -55,11 +56,22 @@ function ThemeToggle() {
   )
 }
 
+// home page sections the visitor header jumps to
+const ANCHORS = [['features', 'What you can do'], ['how', 'How it works'], ['skills', 'Skills'], ['questions', 'Questions']]
+
 // The top bar for visitors; logged-in users get the Sidebar instead.
 function Header() {
+  const home = useLocation().pathname === '/'
   return (
     <header className="header">
       <Link className="brand" to="/">SkillCircle</Link>
+      {home && (
+        <nav aria-label="On this page">
+          {ANCHORS.map(([id, name]) => <a key={id} href={`#${id}`}>{name}</a>)}
+        </nav>
+      )}
+      <Link className="header-login" to="/login">Log in</Link>
+      <Link className="btn header-join" to="/signup">Create account</Link>
       <ThemeToggle />
     </header>
   )
@@ -78,10 +90,13 @@ function Footer() {
   const shown = ['/skills', teacher ? '/sessions' : '/matches', '/profile']
   const links = user
     ? LINKS.filter(([to]) => shown.includes(to))
-    : [['/', 'Home'], ['/signup', 'Sign up'], ['/login', 'Log in']]
+    : [['/', 'Home'], ['/signup', 'Sign up'], ['/login', 'Log in'], ['/teacher/signup', 'Teacher sign up'], ['/teacher/login', 'Teacher log in']]
   return (
     <footer className="footer">
-      <Link className="brand" to="/">SkillCircle</Link>
+      <div>
+        <Link className="brand" to="/">SkillCircle</Link>
+        <p>{t('Learn by teaching. Peer-to-peer learning for college students.')}</p>
+      </div>
       <nav aria-label={t('Footer')}>
         {links.map(([to, name]) => <Link key={to} to={to}>{t(name)}</Link>)}
       </nav>
@@ -129,10 +144,13 @@ export default function App() {
       <div className="shell">
       {user && <Sidebar lang={lang} onLang={pickLang} unread={unread} />}
       <main className="page">
+        {user && <PageHead />}
         <Routes>
           <Route path="/" element={user ? <Navigate to="/skills" replace /> : <Home />} />
           <Route path="/login" element={user ? <Navigate to="/skills" replace /> : <AuthPage key="login" mode="login" />} />
           <Route path="/signup" element={user ? <Navigate to="/profile" replace /> : <AuthPage key="signup" mode="signup" />} />
+          <Route path="/teacher/login" element={user ? <Navigate to="/dashboard" replace /> : <AuthPage key="teacher-login" mode="login" teacher />} />
+          <Route path="/teacher/signup" element={user ? <Navigate to="/profile" replace /> : <AuthPage key="teacher-signup" mode="signup" teacher />} />
           <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
           <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
           <Route path="/skills" element={<RequireAuth><SkillTree /></RequireAuth>} />

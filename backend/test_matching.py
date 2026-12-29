@@ -1,21 +1,23 @@
 """M7 API tests: hard filters, ranking, mutual matches and match requests."""
 from datetime import datetime
 
-from backend.models import CreditEntry, LearningSession, Mastery, Question, QuizAttempt, db
+from backend.models import grant_teaching_pass, CreditEntry, LearningSession, Mastery, Question, QuizAttempt, db
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 from backend.test_sessions import DAYTIME, agree, book, confirm, money, start, take_quizzes
 
 
-def person(app, name, languages=("english",), slots=(), teaches=(), wants=()):
+def person(app, name, languages=("english",), slots=(), teaches=(), wants=(), account={}):
     """A signed-up user with a profile; teaching a skill gives 0.95 mastery in it and Python basics."""
     client = app.test_client()
-    uid = signup(client, email=f"{name}@x.ac.in", name=name).json["id"]
+    uid = signup(client, email=f"{name}@x.ac.in", name=name, **account).json["id"]
     client.put("/api/profile", json=dict(name=name, languages=[dict(language=l) for l in languages],
                                          availability=[list(s) for s in slots]))
     if teaches:
         with app.app_context():
             db.session.add_all(Mastery(user_id=uid, skill_id=k, p_known=0.95)
                                for k in {"python_basics", *teaches})
+            for k in teaches:
+                grant_teaching_pass(uid, k)
             db.session.commit()
     r = client.put("/api/profile/skills", json=dict(
         offered=[dict(skill=k, reported_level=5) for k in teaches],
@@ -35,9 +37,10 @@ def test_matches_are_filtered_and_ranked(app):
     assert [t["teacher_id"] for t in goal["teachers"]] == [free_too, busy]   # tamil_only filtered out
     first, second = goal["teachers"]
     # beginner, unscored (30 x .5), level fit 0 (gap 0.95): (15 + 15 + 15 + 10) / 90 = 61; no shared slot: 44
-    assert (first["score"], second["score"]) == (61, 44)
+    assert (first["score"], second["score"]) == (60, 45)
     assert first["reasons"] == ["availability", "goal_fit"]   # no sessions yet: attendance isn't a reason
-    assert set(first) == {"teacher_id", "name", "score", "reasons", "mutual", "streak"}
+    assert set(first) == {"teacher_id", "name", "account", "price", "score", "reasons", "mutual", "streak", "rating",
+                          "rating_count"}
 
 
 def taught(app, teacher_id, learner_id, sessions=3):
@@ -66,7 +69,7 @@ def test_teaching_score_counts_once_there_are_enough_sessions(app):
     [goal] = learner.get("/api/matches").json
     first, second = goal["teachers"]
     # proven: (30 x 1 + 15 + 0 + 10) / 90 = 61; new: (30 x .5 + 15 + 0 + 10) / 90 = 44
-    assert (first["teacher_id"], first["score"], second["score"]) == (proven, 61, 44)
+    assert (first["teacher_id"], first["score"], second["score"]) == (proven, 60, 45)
     assert first["reasons"] == ["teaching", "reliability"] and "teaching" not in second["reasons"]
 
 

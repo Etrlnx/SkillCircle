@@ -2,26 +2,36 @@
 
 A quiz is stored when it is issued, so its questions can't be re-rolled or chosen by the client.
 Each quiz shows its questions and their options in its own order. Placement, pre- and post-session answers update
-BKT mastery (core/bkt.py); practice does not.
+BKT mastery (core/bkt.py); practice does not. Placements
+are rationed, so guessing again and again doesn't pay.
 
-Exam mode is always on for a placement, and on for a session's quizzes when its teacher asks. The browser
+A unified test is a placement over the subtopics the user says they learned: the more and the deeper, the more
+questions, and mastery can't pass the share of the skill they cover.
+
+A teaching test is a harder quiz, open once the skill is mastered; passing it lets the user list the skill to teach.
+It leaves mastery alone.
+
+Exam mode is always on for a placement or teaching test, and on for a session's quizzes when its teacher asks. The browser
 reports each time the student leaves; EXAM_STRIKES of them void the attempt. A deterrent, not proof.
 """
+import os
 import random
 from collections import Counter
 from datetime import timedelta
 
 from flask import Blueprint, abort, current_app, g, jsonify, request
 
-from core.bkt import PLACEMENT_PRIOR, update
+from core.bkt import grade
+from core.skill_tree import MASTERED
 
-from .api import load_skills, mastery_of
+from .api import SUBTOPICS, load_skills, mastery_of
 from .auth import admin_required, json_body, login_required
-from .generator import DIFFICULTIES, GenerationError, clean_question, generate_questions
+from .generator import (DIFFICULTIES, PROVIDERS, GenerationError, chosen_provider, clean_question,
+                        generate_questions)
 from .ledger import is_settled
-from .models import (LearningSession, Mastery, Question, Quiz, QuizAttempt, QuizStrikes, SessionExam, Skill, db,
-                     locked, now)
-from .sessions import finish, locked_session, utc_now
+from .models import (LearningSession, Mastery, Question, Quiz, QuizAttempt, QuizStrikes, SessionExam, Skill, User,
+                     QuestionSubtopic, Setting, TeachingQuiz, UnifiedQuiz, db, locked, now)
+from .sessions import finish, locked_session, record_after, utc_now
 
 bp = Blueprint("quizzes", __name__, url_prefix="/api")
 
@@ -35,6 +45,10 @@ LONG_SKILLS_BENEATH = 4  # a skill with this many skills under it gets the long 
 LONG_HARD = 8            # hard questions, which apply those skills, in a long placement quiz
 RETAKE_SHARE = 0.5       # a placement scored at or under this share repeats what was missed
 EXAM_STRIKES = 5
+TEACH_QUESTIONS, TEACH_PASS = 10, 8  # medium and hard only: guessing passes about 0.04% of the time
+TEACH_IDS = db.select(TeachingQuiz.quiz_id)
+# placements a student may finish (voided ones too) per skill in any window of this length
+PLACEMENT_TRIES, PLACEMENT_WINDOW = 3, timedelta(days=7)
 VOIDED = "this attempt is void: you reached 5 strikes in exam mode"
 MAX_GENERATE = 10
 STATUSES = ("pending", "approved", "rejected")
@@ -65,7 +79,7 @@ def generate():
     if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= MAX_GENERATE:
         abort(400, f"count must be a whole number from 1 to {MAX_GENERATE}")
     try:
-        drafts = generate_questions(skill.name, difficulty, count, conceptual=skill.domain != "math")
+        drafts = generate_questions(skill.name, difficulty, count, conceptual=skill.domain != "math" and difficulty != "hard")
     except GenerationError as e:
         current_app.logger.warning("%s", e)
         abort(502, str(e))
@@ -73,6 +87,26 @@ def generate():
     db.session.add_all(questions)
     db.session.commit()
     return jsonify([question_json(q) for q in questions]), 201
+
+
+@bp.get("/admin/ai-provider")
+@admin_required
+def get_provider():
+    return jsonify(provider=chosen_provider())
+
+
+@bp.put("/admin/ai-provider")
+@admin_required
+def set_provider():
+    """Which model to ask first: {provider: "ollama" | "gemini"}. The Gemini key stays in the environment."""
+    provider = json_body().get("provider")
+    if provider not in PROVIDERS:
+        abort(400, f"provider must be one of {', '.join(PROVIDERS)}")
+    if provider == "gemini" and not os.environ.get("GEMINI_API_KEY"):
+        abort(409, "set GEMINI_API_KEY on the server first")
+    db.session.merge(Setting(key="ai_provider", value=provider))
+    db.session.commit()
+    return jsonify(provider=provider)
 
 
 @bp.get("/admin/questions")
@@ -136,7 +170,7 @@ def missed_questions(user_id, skill_id):
     """Questions the next placement must repeat: those missed last time, unless more than half were right."""
     voided = db.select(QuizStrikes.quiz_id).where(QuizStrikes.strikes >= EXAM_STRIKES)
     last = (Quiz.query.filter_by(user_id=user_id, skill_id=skill_id, kind="placement")
-            .filter(Quiz.submitted_at.is_not(None), Quiz.id.not_in(voided)).order_by(Quiz.id.desc()).first())
+            .filter(Quiz.submitted_at.is_not(None), Quiz.id.not_in(voided), Quiz.id.not_in(TEACH_IDS)).order_by(Quiz.id.desc()).first())
     if last is None:
         return set()
     attempts = QuizAttempt.query.filter_by(user_id=user_id, skill_id=skill_id, kind="placement")
@@ -145,6 +179,34 @@ def missed_questions(user_id, skill_id):
     if sum(latest[i] for i in graded) > RETAKE_SHARE * len(graded):
         return set()
     return {i for i in graded if not latest[i]}
+
+
+def draw_unified(user_id, skill_id, subtopics):
+    """For each chosen subtopic, one question more than its depth: new ones first, practice ones last."""
+    practice = {q.id for q in Question.query.filter_by(skill_id=skill_id, status="approved")
+                .order_by(Question.id).limit(PRACTICE_QUESTIONS)}
+    seen = {i for quiz in Quiz.query.filter_by(user_id=user_id, skill_id=skill_id) for i in quiz.question_ids}
+    missed = missed_questions(user_id, skill_id)
+    chosen = []
+    for topic in SUBTOPICS[skill_id]:
+        if topic["id"] not in subtopics:
+            continue
+        pool = [q.id for q in Question.query.join(QuestionSubtopic, QuestionSubtopic.question_id == Question.id)
+                .filter(Question.skill_id == skill_id, Question.status == "approved",
+                        QuestionSubtopic.subtopic == topic["id"])]
+        if len(pool) < 2:
+            abort(409, "not enough approved questions for this skill yet")
+        random.shuffle(pool)
+        pool.sort(key=lambda i: (i not in missed, i in practice, i in seen))
+        chosen += pool[:topic["depth"] + 1]
+    return random.sample(chosen, len(chosen))
+
+
+def coverage(skill_id, question_ids):
+    """The share of the skill's depth that these questions touch."""
+    touched = {row.subtopic for row in QuestionSubtopic.query.filter(QuestionSubtopic.question_id.in_(question_ids))}
+    return (sum(t["depth"] for t in SUBTOPICS[skill_id] if t["id"] in touched)
+            / sum(t["depth"] for t in SUBTOPICS[skill_id]))
 
 
 def draw_questions(user_id, skill_id, kind):
@@ -165,6 +227,15 @@ def draw_questions(user_id, skill_id, kind):
         if practice & unfinished:
             abort(409, "finish your open quiz on this skill first: it uses some of the practice questions")
         return random.sample(sorted(practice), len(practice))
+    if kind == "teach":
+        if len(pool) < TEACH_QUESTIONS:
+            abort(409, "not enough approved questions for this skill yet")
+        seen = {i for quiz in mine for i in quiz.question_ids}
+        random.shuffle(pool)  # the sort keeps the shuffle within each group
+        # ponytail: a thin bank is filled up with practice or easy questions, last; bank 10 more medium and hard
+        # ones per skill to stop that
+        pool.sort(key=lambda q: (q.difficulty == "easy", q.id in practice, q.id in seen))
+        return random.sample([q.id for q in pool[:TEACH_QUESTIONS]], TEACH_QUESTIONS)
 
     size = placement_size(skill_id) if kind == "placement" else SIZES[kind]
     # a long quiz still opens with 10 approved, so a bank that is half reviewed does not lock the skill
@@ -207,7 +278,9 @@ def quiz_json(quiz):
     """What the person taking the quiz sees: no answers."""
     questions = [db.session.get(Question, i) for i in quiz.question_ids]
     taken = db.session.get(QuizStrikes, quiz.id)
-    return dict(id=quiz.id, kind=quiz.kind, skill=quiz.skill_id, session_id=quiz.session_id,
+    kind = ("teach" if db.session.get(TeachingQuiz, quiz.id)
+            else "unified" if db.session.get(UnifiedQuiz, quiz.id) else quiz.kind)
+    return dict(id=quiz.id, kind=kind, skill=quiz.skill_id, session_id=quiz.session_id,
                 exam=exam_on(quiz), started=taken is not None, strikes=taken.strikes if taken else 0,
                 questions=[dict(id=q.id, difficulty=q.difficulty, prompt=q.prompt,
                                 options=[q.options[i] for i in option_order(quiz.id, q)])
@@ -217,14 +290,14 @@ def quiz_json(quiz):
 @bp.post("/quizzes")
 @login_required
 def start_quiz():
-    """Issue a quiz: {kind, skill} for placement and practice, {kind, session_id} for pre and post.
+    """Issue a quiz: {kind, skill} for placement, teach and practice, {kind, skill, subtopics} for unified, {kind, session_id} for pre and post.
 
     Asking again before answering returns the same quiz.
     """
     data = json_body()
     kind, uid, session_id = data.get("kind"), g.user.id, None
-    if kind not in tuple(SIZES):
-        abort(400, f"kind must be one of {', '.join(SIZES)}")
+    if kind not in (*SIZES, "teach", "unified"):
+        abort(400, f"kind must be one of {', '.join(SIZES)}, teach, unified")
     if kind in ("pre", "post"):
         session_id = data.get("session_id")
         s = db.session.get(LearningSession, session_id) if isinstance(session_id, int) else None
@@ -236,14 +309,37 @@ def start_quiz():
         skill_id = s.skill_id
     else:
         skill_id = known_skill(data.get("skill")).id
+    teach, subtopics = kind == "teach", None
+    if kind == "unified":  # a placement in all but its questions, so it shares the placement's tries
+        subtopics, known = data.get("subtopics"), {t["id"] for t in SUBTOPICS.get(skill_id, [])}
+        if not isinstance(subtopics, list) or not subtopics or not all(t in known for t in subtopics):
+            abort(400, "choose the topics you have learned")
+        kind = "placement"
+    if teach:
+        if mastery_of(uid).get(skill_id, 0.0) < MASTERED:
+            abort(409, "master the skill before taking its teaching test")
+        kind = "placement"
 
-    # ponytail: two simultaneous requests could each get a quiz; add a unique index if that gets abused
+    locked(User, uid)  # so requests sent at once can't each get a quiz, and with it another try
+    same_sort = Quiz.id.in_(TEACH_IDS) if teach else Quiz.id.not_in(TEACH_IDS)
     quiz = Quiz.query.filter_by(user_id=uid, skill_id=skill_id, kind=kind, session_id=session_id,
-                                submitted_at=None).first()
+                                submitted_at=None).filter(same_sort).first()
     if quiz is None:
+        if kind == "placement" and Quiz.query.filter(
+                Quiz.user_id == uid, Quiz.skill_id == skill_id, Quiz.kind == kind,
+                Quiz.submitted_at > now() - PLACEMENT_WINDOW, same_sort).count() >= PLACEMENT_TRIES:
+            abort(429, "you have used your 3 teaching test tries for this skill: try again in a few days" if teach
+                  else "you have used your 3 placement tries for this skill: try again in a few days")
         quiz = Quiz(user_id=uid, skill_id=skill_id, kind=kind, session_id=session_id,
-                    question_ids=draw_questions(uid, skill_id, kind))
+                    question_ids=draw_unified(uid, skill_id, subtopics) if subtopics
+                    else draw_questions(uid, skill_id, "teach" if teach else kind))
         db.session.add(quiz)
+        if subtopics:
+            db.session.flush()
+            db.session.add(UnifiedQuiz(quiz_id=quiz.id, subtopics=subtopics))
+        if teach:
+            db.session.flush()
+            db.session.add(TeachingQuiz(quiz_id=quiz.id))
         db.session.commit()
     return jsonify(quiz_json(quiz)), 201
 
@@ -300,6 +396,8 @@ def submit_quiz(quiz_id):
     if (not isinstance(answers, list) or len(answers) != len(questions)
             or not all(type(a) is int and 0 <= a < len(q.options) for a, q in zip(answers, questions))):
         abort(400, "send one option number for every question")
+    if exam_on(quiz) and db.session.get(QuizStrikes, quiz.id) is None:
+        abort(409, "the exam has not been started")
     s = locked_session(quiz.session_id) if quiz.session_id else None
     if s:
         check_window(s, quiz.kind)
@@ -313,17 +411,29 @@ def submit_quiz(quiz_id):
     # a question the reviewer has since rejected may be wrong, so it doesn't count
     graded = [(q, option_order(quiz.id, q)[a] == q.answer_index)  # a is the position the student saw
               for q, a in zip(questions, answers) if q.status == "approved"]
+    test = db.session.get(TeachingQuiz, quiz.id)
+    if test:  # pass or fail only: no attempts recorded and mastery as it was
+        test.passed = sum(correct for _, correct in graded) >= TEACH_PASS
+        db.session.commit()
+        return jsonify(score=sum(correct for _, correct in graded), total=len(graded), passed=test.passed,
+                       mastery=mastery_of(g.user.id).get(quiz.skill_id, 0.0))
     db.session.add_all(QuizAttempt(user_id=g.user.id, skill_id=quiz.skill_id, question_id=q.id,
                                    session_id=quiz.session_id, kind=quiz.kind, correct=correct)
                        for q, correct in graded)
     if quiz.kind != "practice" and graded:
         row = db.session.get(Mastery, (g.user.id, quiz.skill_id))
+        p_known = grade(row.p_known if row else None, quiz.kind, [correct for _, correct in graded])
+        if db.session.get(UnifiedQuiz, quiz.id):
+            capped = min(p_known, coverage(quiz.skill_id, [question.id for question, _ in graded]))
+            # testing part of a skill proves no more than that part, but takes nothing from an earlier result
+            p_known = max(capped, min(row.p_known, p_known)) if row and capped < p_known else capped
         if row is None:
-            row = Mastery(user_id=g.user.id, skill_id=quiz.skill_id, p_known=PLACEMENT_PRIOR)
-            db.session.add(row)
-        for _, correct in graded:
-            row.p_known = update(row.p_known, correct)
+            db.session.add(Mastery(user_id=g.user.id, skill_id=quiz.skill_id, p_known=p_known))
+        else:
+            row.p_known = p_known
     db.session.flush()
+    if quiz.kind == "post":  # now, not at confirmation: by then later sessions may have added to it
+        record_after(s)
     # a post-quiz can be the last thing a confirmed session was waiting for
     if quiz.kind == "post" and s.learner_confirmed and s.teacher_confirmed and not is_settled(s.id):
         finish(s)

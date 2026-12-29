@@ -60,6 +60,20 @@ def is_stuck(hours, difficulty, history):
     return round(rise, 9) < STUCK_MIN_RISE  # rounded so 0.4 - 0.3 counts as exactly 0.1
 
 
+def warning_sessions(history, expected):
+    """Which sessions earn a warning: after the topic's expected hours, each one that raised mastery by < 0.1.
+
+    history: (session id, hours it added, mastery gain) oldest first; a no-show or a missing post-quiz has a gain
+    of 0, and None means not judged yet.
+    """
+    used, warned = 0.0, []
+    for session_id, hours, gain in history:
+        if used >= expected and gain is not None and round(gain, 9) < STUCK_MIN_RISE:
+            warned.append(session_id)
+        used += hours
+    return warned
+
+
 @dataclass
 class Session:
     """One booked session, as the ledger sees it."""

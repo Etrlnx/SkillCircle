@@ -16,7 +16,7 @@ bp = Blueprint("notifications", __name__, url_prefix="/api/notifications")
 
 REMIND_BEFORE_HOURS = 24
 SHOWN = 50
-REMINDERS = ("reminder", "reminder_confirm")
+REMINDERS = ("reminder", "reminder_confirm", "warning", "topic_blocked")
 
 
 def notify(user_id, kind, from_id, **payload):
@@ -54,6 +54,19 @@ def add_reminders(user_id):
             continue
         if (kind, s.id) not in sent:
             notify_session(user_id, kind, s)
+    add_warnings(user_id, sent)
+
+
+def add_warnings(user_id, sent):
+    """Tell a learner about each warning once; the third says the topic is blocked."""
+    from .sessions import MAX_WARNINGS, warnings_of  # here, as sessions imports this module
+
+    topics = db.session.query(LearningSession.skill_id).filter_by(learner_id=user_id).distinct()
+    for (skill_id,) in topics.all():
+        for number, s in enumerate(warnings_of(user_id, skill_id), 1):
+            kind = "warning" if number < MAX_WARNINGS else "topic_blocked"
+            if number <= MAX_WARNINGS and (kind, s.id) not in sent:
+                notify_session(user_id, kind, s)
 
 
 @bp.get("")

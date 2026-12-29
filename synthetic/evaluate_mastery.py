@@ -1,6 +1,6 @@
 """How close are the app's mastery estimates to the hidden truth? (M4)
 
-Replays every quiz answer in out/observed/ through the app's BKT (core/bkt.py) and compares the result
+Replays every quiz in out/observed/ through the app's BKT (core/bkt.py) and compares the result
 with the true mastery in out/truth/. The share of correct answers is the baseline to beat.
 
 The generator emits quizzes the way BKT assumes, so this is a best case. Its placement quiz has 4
@@ -16,7 +16,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script from anywhere
-from core.bkt import PLACEMENT_PRIOR, apply_cap, update  # noqa: E402
+from core.bkt import apply_cap, grade  # noqa: E402
 from core.skill_tree import MASTERED, SkillTree  # noqa: E402
 
 HERE = Path(__file__).parent
@@ -24,10 +24,10 @@ PAIR = ["student", "skill"]
 
 
 def bkt(attempts):
-    """{(student, skill): estimate} after every answer, oldest first (the file is in that order)."""
+    """{(student, skill): estimate} after every quiz, oldest first (the file is in that order)."""
     p = {}
-    for a in attempts.itertuples():
-        p[a.student, a.skill] = update(p.get((a.student, a.skill), PLACEMENT_PRIOR), bool(a.correct))
+    for (student, skill, _, kind), quiz in attempts.groupby(["student", "skill", "week", "kind"], sort=False):
+        p[student, skill] = grade(p.get((student, skill)), kind, quiz["correct"].astype(bool))
     return p
 
 

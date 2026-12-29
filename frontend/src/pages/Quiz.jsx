@@ -4,7 +4,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
 import { useT } from '../i18n.js'
 
-const TITLES = { placement: 'Placement quiz', practice: 'Practice quiz', pre: 'Pre-session quiz', post: 'Post-session quiz' }
+const TITLES = { placement: 'Placement quiz', teach: 'Teaching test', unified: 'Unified test', practice: 'Practice quiz', pre: 'Pre-session quiz', post: 'Post-session quiz' }
 const MAX_STRIKES = 5
 
 // iPhone has no element fullscreen; there, leaving the tab or window is still noticed. Some embedded browsers
@@ -19,7 +19,7 @@ export default function Quiz() {
   const t = useT()
   const { kind } = useParams()
   const [params] = useSearchParams()
-  const skill = params.get('skill'), session = Number(params.get('session'))
+  const skill = params.get('skill'), session = Number(params.get('session')), topics = params.get('topics')
   const [quiz, setQuiz] = useState(null)
   const [answers, setAnswers] = useState({})
   const [result, setResult] = useState(null)
@@ -40,11 +40,12 @@ export default function Quiz() {
   useEffect(() => {
     if (started.current) return // StrictMode runs effects twice; ask for one quiz
     started.current = true
-    const body = kind === 'pre' || kind === 'post' ? { kind, session_id: session } : { kind, skill }
+    const body = kind === 'pre' || kind === 'post' ? { kind, session_id: session }
+      : { kind, skill, subtopics: topics?.split(',') }
     api('/quizzes', { method: 'POST', body })
       .then((q) => { setStrikes(q.strikes); setQuiz(q) })
       .catch((err) => setError(err.message))
-  }, [kind, skill, session])
+  }, [kind, skill, session, topics])
 
   useEffect(() => leaveFullscreen, []) // going to another page
 
@@ -167,6 +168,7 @@ export default function Quiz() {
           <li>{t('Leaving this page and coming back also costs a strike.')}</li>
           <li>{t('On the 5th strike the attempt is void: nothing is graded and your mastery does not change.')}</li>
           <li>{t("Questions and options can't be copied.")}</li>
+          {kind === 'teach' && <li>{t('Answer 8 of the 10 questions correctly to pass.')}</li>}
         </ul>
         {quiz.started && <p className="warn">{t('Strikes so far: {count} of 5.', { count: strikes })}</p>}
         {problem}
@@ -217,7 +219,10 @@ export default function Quiz() {
           <>
             <p role="status">
               <strong>{t('You got {score} of {total}.', result)}</strong>{' '}
-              {t('Your mastery is {percent}.', { percent: `${Math.round(result.mastery * 100)}%` })}
+              {kind === 'teach'
+                ? t(result.passed ? 'You passed: you can now list this skill to teach on your profile.'
+                  : 'Not passed: you need 8 of 10.')
+                : t('Your mastery is {percent}.', { percent: `${Math.round(result.mastery * 100)}%` })}
             </p>
             {back}
           </>

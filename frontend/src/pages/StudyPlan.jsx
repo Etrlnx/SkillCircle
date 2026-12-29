@@ -139,7 +139,6 @@ export default function StudyPlan() {
 
   return (
     <section className="card">
-      <h1>{t('Study plan')}</h1>
       <p className="muted">
         {t('Pick a goal. The plan puts the skills you still need in order, with hours, dates and a peer for each.')}
       </p>

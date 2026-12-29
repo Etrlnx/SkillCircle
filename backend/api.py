@@ -1,14 +1,21 @@
 """Profile, skills and skill-tree endpoints (M3); mastery and the teaching requirement (M4)."""
+import json
+from pathlib import Path
+
 from flask import Blueprint, abort, g, jsonify
 
 from core.bkt import apply_cap
 from core.skill_tree import MASTERED, SkillTree
 
-from .auth import admin_required, json_body, login_required
+from .auth import admin_required, json_body, login_required, teacher_details
 from .models import (LANGUAGES, Availability, LearningGoal, Mastery, SharedStreak, Skill, SkillOffered,
-                     SkillPrerequisite, StudentProfile, UserLanguage, db)
+                     SkillPrerequisite, StudentProfile, Teacher, TeacherLevel, DiscountOffer, UserLanguage, account_of, db,
+                     passed_teaching)
 
 bp = Blueprint("api", __name__, url_prefix="/api")
+
+# {skill id: [{id, name, depth}]}; a skill without an entry has no unified test
+SUBTOPICS = json.loads((Path(__file__).resolve().parent.parent / "synthetic" / "subtopics.json").read_text("utf-8"))
 
 
 def load_skills():
@@ -68,6 +75,16 @@ def add_skill():
     return jsonify(id=skill_id), 201
 
 
+def own_account(uid):
+    """A teacher account as its owner sees it, or None: with the price level and the discount choice."""
+    account = account_of(uid)
+    if account is None:
+        return None
+    level = db.session.get(TeacherLevel, uid)
+    return dict(account, level=level.level if level else 1,
+                offers_discount=db.session.get(DiscountOffer, uid) is not None)
+
+
 @bp.get("/profile")
 @login_required
 def get_profile():
@@ -77,6 +94,8 @@ def get_profile():
     assessed = {m.skill_id for m in Mastery.query.filter_by(user_id=uid)}
     return jsonify(
         placement_needed=sorted(listed - assessed),
+        teaching_passed=sorted(s.id for s in Skill.query.all() if passed_teaching(uid, s.id)),
+        teacher=own_account(uid),
         name=profile.name,
         education_level=profile.education_level,
         show_streak=db.session.get(SharedStreak, uid) is not None,
@@ -90,7 +109,7 @@ def get_profile():
 @bp.put("/profile")
 @login_required
 def update_profile():
-    """Replace name, education level, languages and free hours; show_streak only if sent."""
+    """Replace name, education level, languages and free hours; show_streak and teacher details only if sent."""
     data = json_body()
     name = str(data.get("name", "")).strip()
     if not name or len(name) > 100:
@@ -116,6 +135,18 @@ def update_profile():
         abort(400, "show_streak must be true or false")
 
     uid = g.user.id
+    account, sent = db.session.get(Teacher, uid), data.get("teacher")
+    if account and sent is not None:  # a student sending it stays a student
+        if not isinstance(sent, dict):
+            abort(400, "teacher details must be an object")
+        account.qualification, account.institution = teacher_details(sent)
+        offers = sent.get("offers_discount")  # left as it was when not sent
+        if offers is not None:
+            if not isinstance(offers, bool):
+                abort(400, "offers_discount must be true or false")
+            DiscountOffer.query.filter_by(user_id=uid).delete()
+            if offers:
+                db.session.add(DiscountOffer(user_id=uid))
     profile = db.session.get(StudentProfile, uid)
     profile.name, profile.education_level = name, education
     if show_streak is not None:
@@ -135,7 +166,8 @@ def update_profile():
 def update_skills():
     """Replace the skills a user teaches (level 1-5) and wants to learn (target 3-5).
 
-    Teaching a skill needs quiz mastery (README "Assessment"); the reported level is only displayed.
+    Teaching a skill needs quiz mastery and, when newly listed, a passed teaching test (README "Assessment"); the
+    reported level is only displayed. Skills listed before the test existed can stay, but get no new requests.
     """
     data = json_body()
     offered, goals = data.get("offered", []), data.get("goals", [])
@@ -159,6 +191,10 @@ def update_skills():
     unproven = sorted(k for k in teach if mastery.get(k, 0.0) < MASTERED)
     if unproven:
         abort(409, f"pass the quiz before teaching (prerequisites first): {', '.join(unproven)}")
+    listed = {o.skill_id for o in SkillOffered.query.filter_by(user_id=uid)}
+    untested = sorted(k for k in teach.keys() - listed if not passed_teaching(uid, k))
+    if untested:
+        abort(409, f"pass the teaching test before teaching: {', '.join(untested)}")
     SkillOffered.query.filter_by(user_id=uid).delete()
     LearningGoal.query.filter_by(user_id=uid).delete()
     db.session.add_all(SkillOffered(user_id=uid, skill_id=k, reported_level=v) for k, v in teach.items())
@@ -176,7 +212,7 @@ def skill_tree():
     depth = tree.depth()
     goals = {l.skill_id for l in LearningGoal.query.filter_by(user_id=g.user.id)}
     offered = {o.skill_id for o in SkillOffered.query.filter_by(user_id=g.user.id)}
-    nodes = [dict(**s, depth=depth[s["id"]], mastery=mastery.get(s["id"], 0.0),
+    nodes = [dict(**s, subtopics=SUBTOPICS.get(s["id"], []), depth=depth[s["id"]], mastery=mastery.get(s["id"], 0.0),
                   readiness=tree.readiness(s["id"], mastery), mastered=mastery.get(s["id"], 0.0) >= MASTERED,
                   missing=tree.missing(s["id"], mastery), path=tree.learning_path(s["id"], mastery),
                   goal=s["id"] in goals, offered=s["id"] in offered)

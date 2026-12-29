@@ -41,12 +41,131 @@ function Unsettled({ session: s, name, onDone }) {
   )
 }
 
+// An open ticket closes only with a written reply.
+function Reply({ id, aboutSession, onDone }) {
+  const t = useT()
+  const [reply, setReply] = useState('')
+  const [decision, setDecision] = useState('')
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); onDone(`/admin/reports/${id}/resolve`, { reply, decision: decision || undefined }) }}>
+      {aboutSession && (
+        <select aria-label={t("The learner's topic")} value={decision} onChange={(e) => setDecision(e.target.value)}>
+          <option value="">{t('Leave the warnings as they are')}</option>
+          <option value="block">{t('Block this topic for the learner')}</option>
+          <option value="clear">{t("Clear the learner's warnings")}</option>
+        </select>
+      )}
+      <label>{t('Your reply')}<textarea rows={2} maxLength={1000} required value={reply} onChange={(e) => setReply(e.target.value)} /></label>
+      <button className="secondary">{t('Reply and resolve')}</button>
+    </form>
+  )
+}
+
+const BANDS = { basic: 'Basic courses', intermediate: 'Intermediate courses', advanced: 'Advanced courses' }
+
+// Price per hour = rate for the teacher's level x multiplier for the course, up to the cap (core/pricing.py).
+function Pricing() {
+  const t = useT()
+  const locale = LOCALES[useContext(LangContext)]
+  const [data, setData] = useState(null)
+  const [form, setForm] = useState(null)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const show = (next) => { setData(next); setForm(next.settings) }
+  useEffect(() => { api('/admin/pricing').then(show).catch((err) => setError(err.message)) }, [])
+
+  async function put(path, body) {
+    setError('')
+    setSaved(false)
+    try {
+      show(await api(path, { method: 'PUT', body }))
+      setSaved(true)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  if (!form) return error ? <p className="error" role="alert">{t(error)}</p> : <p>{t('Loading…')}</p>
+
+  const set = (patch) => { setSaved(false); setForm({ ...form, ...patch }) }
+  const field = (label, value, change, step = 1) => (
+    <label key={label}>
+      {label}
+      <input type="number" min="0" step={step} required value={value}
+             onChange={(e) => change(e.target.value === '' ? '' : Number(e.target.value))} />
+    </label>
+  )
+
+  return (
+    <>
+      <h2>{t('Pricing')}</h2>
+      <p className="muted">{t('Only teacher accounts have a price. Nothing is charged yet. New rates apply to new bookings.')}</p>
+      <form onSubmit={(e) => { e.preventDefault(); put('/admin/pricing', form) }}>
+        {form.rates.map((rate, i) => field(t('Level {level} rate (₹ per hour)', { level: i + 1 }), rate,
+          (v) => set({ rates: form.rates.map((r, j) => (j === i ? v : r)) })))}
+        {Object.entries(BANDS).map(([band, label]) => field(t('{band}: multiplier', { band: t(label) }), form.multipliers[band],
+          (v) => set({ multipliers: { ...form.multipliers, [band]: v } }), 0.05))}
+        {field(t('Price cap (₹ per hour)'), form.cap, (v) => set({ cap: v }))}
+        <label className="check">
+          <input type="checkbox" checked={form.discount_on} onChange={(e) => set({ discount_on: e.target.checked })} />
+          {t('Allow the prerequisite discount')}
+        </label>
+        {field(t('Discount (percent)'), form.discount, (v) => set({ discount: v }))}
+        <button>{t('Save prices')}</button>
+        {saved && <p className="ok" role="status">{t('Saved.')}</p>}
+        {error && <p className="error" role="alert">{t(error)}</p>}
+      </form>
+
+      <h3>{t('Teacher price levels')}</h3>
+      {data.teachers.length === 0 && <p className="muted">{t('No teacher accounts.')}</p>}
+      <ul className="list">
+        {data.teachers.map((x) => (
+          <li key={x.user_id} className="row">
+            <span className="grow">{x.name} <span className="muted">{[x.qualification, x.institution].filter(Boolean).join(', ')}</span></span>
+            <select aria-label={t('Price level for {name}', { name: x.name })} value={x.level}
+                    onChange={(e) => put(`/admin/teachers/${x.user_id}/level`, { level: Number(e.target.value) })}>
+              {[1, 2, 3].map((n) => <option key={n} value={n}>{t('Level {level}', { level: n })}</option>)}
+            </select>
+          </li>
+        ))}
+      </ul>
+
+      {data.history.length > 0 && (
+        <details>
+          <summary>{t('Past rate changes')}</summary>
+          <ul>
+            {data.history.map((c) => (
+              <li key={c.at}>
+                {new Date(c.at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })} · {c.by} ·{' '}
+                ₹{c.settings.rates.join(' / ₹')} · ×{Object.values(c.settings.multipliers).join(' / ×')} ·{' '}
+                {t('cap ₹{cap}', { cap: c.settings.cap })} ·{' '}
+                {c.settings.discount_on ? t('{percent}% discount', { percent: c.settings.discount }) : t('no discount')}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  )
+}
+
 export default function Admin() {
   const t = useT()
   const locale = LOCALES[useContext(LangContext)]
   const [data, setData] = useState(null)
   const [skill, setSkill] = useState(NEW_SKILL)
   const [error, setError] = useState('')
+  const [provider, setProvider] = useState('')
+  useEffect(() => { api('/admin/ai-provider').then((r) => setProvider(r.provider)).catch(() => {}) }, [])
+
+  async function choose(e) {
+    setError('')
+    try {
+      setProvider((await api('/admin/ai-provider', { method: 'PUT', body: { provider: e.target.value } })).provider)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
 
   const load = useCallback(
     () => Promise.all([api('/admin/reports'), api('/admin/sessions'), api('/admin/users'), api('/skills')])
@@ -79,21 +198,32 @@ export default function Admin() {
 
   return (
     <section className="card">
-      <h1>{t('Admin')}</h1>
       <p><Link to="/review">{t('Question review')}</Link></p>
       {error && <p className="error" role="alert">{t(error)}</p>}
 
+      <h2>{t('AI model')}</h2>
+      <select aria-label={t('AI model')} value={provider} onChange={choose}>
+        <option value="ollama">{t('Local Qwen (Ollama)')}</option>
+        <option value="gemini">Gemini</option>
+      </select>
+      <p className="muted">{t('Irrelevant data is never shared through the Gemini API. It gets only what each request needs, never names, mobile numbers, emails or ID numbers.')}</p>
+
+      <Pricing />
+
       <h2>{t('Reports')}</h2>
+      <p className="muted">{t('Oldest first. Aim to answer within 2 days.')}</p>
       {data.reports.length === 0 && <p className="muted">{t('No reports.')}</p>}
       <ul className="list">
         {data.reports.map((r) => (
           <li key={r.id} className="session">
             {t('{name} reported {other}', { name: r.reporter, other: r.reported })}
             <span className="muted"> · {new Date(r.at).toLocaleDateString(locale)}</span>
+            {r.session_id && <span className="muted"> · {t('Session {id}', { id: r.session_id })}</span>}
             <p className="prompt">{r.reason}</p>
+            {r.block_advised && <p className="warn">{t('The teacher recommends blocking this topic.')}</p>}
             {r.status === 'open'
-              ? <button type="button" className="secondary" onClick={() => send(`/admin/reports/${r.id}/resolve`)}>{t('Mark resolved')}</button>
-              : <span className="ok">{t('Resolved')}</span>}
+              ? <Reply id={r.id} aboutSession={!!r.session_id} onDone={send} />
+              : <p><span className="ok">{t('Resolved')}</span> {r.reply}</p>}
           </li>
         ))}
       </ul>

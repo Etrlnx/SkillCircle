@@ -4,7 +4,7 @@ from itertools import count
 
 from backend.ledger import balance
 from backend.models import (CreditEntry, LearningSession, Mastery, MatchRequest, Question, QuizAttempt, SessionMastery,
-                            User, db)
+                            User, db, grant_teaching_pass)
 from backend.sessions import finish
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 
@@ -13,6 +13,7 @@ def master(app, user_id):
     """Mastery of pandas and its prerequisite (without it pandas is capped at 0.15)."""
     with app.app_context():
         db.session.add_all(Mastery(user_id=user_id, skill_id=k, p_known=0.9) for k in ("python_basics", "pandas"))
+        grant_teaching_pass(user_id, "pandas")
         db.session.commit()
 
 
@@ -264,3 +265,33 @@ def test_admin_sees_disputed_sessions(app):
     assert [row["id"] for row in learner.get("/api/admin/sessions").json] == [stuck]
     learner.post(f"/api/admin/sessions/{stuck}/resolve", json=dict(outcome="cancelled"))
     assert learner.get("/api/credits").json["committed"] == 0
+
+
+def test_three_sessions_without_progress_block_the_topic_until_an_admin_clears_it(app):
+    learner, teacher, a, b = people(app)
+    with app.app_context():
+        for day in range(1, 8):  # pandas expects 10 to 11 hours: two 6-hour sessions use them up, then three warn
+            s = LearningSession(learner_id=a, teacher_id=b, skill_id="pandas", hours=6.0 if day <= 2 else 1.0,
+                                starts_at=datetime(2026, 1, day, 10), status="completed", learner_confirmed=True,
+                                teacher_confirmed=True)
+            db.session.add(s)
+        db.session.commit()
+        last = s.id
+    # no post-quiz was ever taken, so every session past the expected hours warns
+    body = dict(teacher_id=b, skill="pandas", hours=1, starts_at="2999-01-01T10:00:00Z")
+    r = learner.post("/api/sessions", json=body)
+    assert r.status_code == 409 and "blocked" in r.json["error"]
+    kinds = [n["kind"] for n in learner.get("/api/notifications").json["items"]]
+    assert (kinds.count("warning"), kinds.count("topic_blocked")) == (2, 1)
+    assert learner.get("/api/notifications").json["items"].__len__() == len(kinds)  # told once
+
+    assert learner.post("/api/reports", json=dict(user_id=b, reason="x", session_id=last,
+                                                  block_advised=True)).status_code == 400
+    assert learner.post("/api/reports", json=dict(user_id=b, reason="Appeal", session_id=last)).status_code == 201
+    with app.app_context():
+        db.session.get(User, b).role = "admin"
+        db.session.commit()
+    [ticket] = teacher.get("/api/admin/reports").json
+    url = f"/api/admin/reports/{ticket['id']}/resolve"
+    assert teacher.post(url, json=dict(reply="Fair.", decision="clear")).status_code == 200
+    assert "blocked" not in learner.post("/api/sessions", json=body).json.get("error", "")

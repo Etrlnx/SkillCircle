@@ -100,7 +100,6 @@ export default function Review() {
 
   return (
     <section className="card">
-      <h1>{t('Question review')}</h1>
       <form className="row wrap" onSubmit={generate}>
         <select aria-label={t('Skill to generate for')} value={gen.skill} onChange={(e) => setGen({ ...gen, skill: e.target.value })}>
           {options}

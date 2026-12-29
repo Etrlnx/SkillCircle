@@ -3,7 +3,7 @@ from datetime import datetime
 
 from core.matching import (availability_overlap, eligible, goal_fit, is_beginner, level_fit, match_score,
                            online_only, reliability, slot_of, slots_covered,
-                           teaching_factor, top_reasons)
+                           teaching_factor, top_reasons, rating_factor)
 
 
 def close(a, b):
@@ -76,3 +76,8 @@ def test_every_hour_a_session_runs_into_is_a_slot_and_night_is_online_only():
     night = lambda hour, minute, hours: online_only(slots_covered(monday(hour, minute), hours))
     assert not night(19, 0, 1) and not night(6, 0, 1)           # ending at 20:00, starting at 06:00
     assert night(19, 30, 1) and night(20, 0, 0.5) and night(5, 30, 1) and night(1, 0, 1)
+
+
+def test_a_rating_counts_only_from_three():
+    assert rating_factor([]) == rating_factor([5, 5]) == 0.5
+    assert close(rating_factor([5, 4, 3]), 0.75)

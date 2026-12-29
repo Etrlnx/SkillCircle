@@ -42,7 +42,6 @@ export default function Dashboard() {
   return (
     <>
       <section className="card">
-        <h1>{t('Your dashboard')}</h1>
         <p className="streak">🔥 {t('{count}-week streak', { count: me.streak })}</p>
         <p className="muted">
           {t(me.active_this_week ? 'You have had a session this week.' : 'Teach or learn in a session this week to keep your streak going.')}
@@ -77,6 +76,9 @@ export default function Dashboard() {
             ['Average rating', me.rating === null ? '–' : `★ ${me.rating.toFixed(1)}`], ['Ratings', me.rating_count],
             ['Sessions taught', me.sessions_taught], ['Hours taught', me.hours_taught], ['Students', me.students],
           ]} />
+          {teaching.topics.length === 0 && (
+            <p className="muted">{t('Add the skills you teach on your profile.')} <Link to="/profile">{t('Profile')}</Link></p>
+          )}
           {teaching.topics.length > 0 && (
             <>
               <h3>{t('Your teaching scores')}</h3>
