@@ -63,6 +63,15 @@ cd frontend; npm install; npm run dev
 Then open http://localhost:5173. Or build the frontend once (`npm run build` in `frontend/`) and
 Flask serves everything at http://localhost:5000.
 
+**Upgrading a database from before one-hour slots:** the app refuses to start on it. Stop the app, then run
+the script below (add the database file as an argument if it isn't `instance/skillcircle.db`). It saves a
+backup next to the database, then turns each morning into the hours 06:00–12:00, each afternoon into
+12:00–16:00 and each evening into 16:00–22:00. Nothing else changes.
+
+```powershell
+python tools/convert_slots.py
+```
+
 ## Architecture
 
 ### Tech stack
@@ -341,8 +350,13 @@ erDiagram
 ### 1. Profiles and skill tree
 
 A profile holds education level, languages (Hindi, English and Tamil for now; the site can be shown in
-any of the ones selected), availability (7 days × morning,
-afternoon, evening), skills to teach and skills to learn with a target level.
+any of the ones selected), availability (7 days × 24 one-hour slots), skills to teach and skills to
+learn with a target level.
+
+The hours are open round the clock. A day runs from 04:00 to 04:00 and has three periods: **Morning**
+04:00–12:00, **Noon** 12:00–16:00 and **Evening** 16:00–04:00. The user picks a day, then a period, then
+ticks the hours or "Select all". The hours 00:00–04:00 belong to the day before, so Monday evening ends on
+Tuesday morning, and the screen says so.
 
 Skills form a **prerequisite DAG** (e.g. Machine Learning ← Pandas, Statistics, Linear Algebra).
 **Readiness** for a skill = the learner's lowest mastery among its prerequisites. A learner who is
@@ -474,10 +488,10 @@ weeks 11-12, seed 42), expected values under the generator's own booking and lea
 | | Subject only | Rules | Rules without teaching score |
 |---|---|---|---|
 | Searches with a teacher | 100% | 89% | 89% |
-| Acceptance | 61% | 60% | 59% |
+| Acceptance | 62% | 61% | 60% |
 | Completion (of booked) | 72% | 74% | 74% |
 | Learning gain per completed session | 0.122 | 0.153 | 0.135 |
-| Total gain per 100 searches | 5.4 | 6.8 | 5.9 |
+| Total gain per 100 searches | 5.4 | 6.9 | 6.0 |
 
 Seeds 1 and 2 agree: more gain (about 15% more in total), slightly better completion, lower acceptance,
 and 2-23% of searches left with no teacher by the hard filters. The generator already assumes that
@@ -524,10 +538,10 @@ week 11 over 600 students; `python synthetic/evaluate_exchange.py` after generat
 
 | Seed | 42 | 1 | 2 |
 |---|---|---|---|
-| Cycles chosen (2-person / 3-person) | 1 / 59 | 3 / 67 | 1 / 63 |
+| Cycles chosen (2-person / 3-person) | 2 / 59 | 2 / 65 | 3 / 63 |
 | Students who could be in a cycle | 330 | 326 | 325 |
-| of them left out | 151 | 119 | 134 |
-| Chosen cycles that block two better ones | 26 of 60 | 27 of 70 | 40 of 64 |
+| of them left out | 149 | 127 | 130 |
+| Chosen cycles that block two better ones | 28 of 61 | 33 of 67 | 34 of 66 |
 
 ### 7. AI tools
 
@@ -558,10 +572,10 @@ week 11 over 600 students; `python synthetic/evaluate_exchange.py` after generat
 | Rule | MVP value |
 |---|---|
 | Who can be booked | A teacher who accepted the learner's request, or who teaches them in an active cycle. The learner books |
-| When | A start time in a slot both marked as free: morning 06:00–12:00, afternoon 12:00–17:00, evening 17:00–22:00. The screen offers the next two weeks in half-hour steps |
+| When | Any time both marked as free, in every hour the session runs into. The screen offers the next two weeks in half-hour steps and only the lengths that fit |
 | Time zone | One campus: free slots have no time zone and are read in the zone the booking was made in |
 | Clashes | Neither person may already have a session in those hours |
-| How | Online (meeting link optional) or in person (place required) |
+| How | Online (meeting link optional) or in person (place required). Sessions that run into 20:00–06:00 are online only; in-person ones booked before this rule stay |
 | Cancelling | Either person, before it starts; reserved credits are freed. Cancelling an accepted request also cancels that learner's upcoming sessions with that teacher in that skill. Late cancellations do not affect reliability |
 | Review | With "it took place" the learner gives a 1–5 rating and an optional comment. It sets the multiplier in section 3, so it travels with the confirmation (the API treats no rating as 3). The teacher sees it once the credits settle |
 | Notifications | In the app only: requests and their answers, cycle invitations, bookings, cancellations, ended swaps and cycles, "now confirm", a reminder within 24 hours of a session and one to confirm a finished session. There is no email and no scheduler: reminders are written when notifications are next read |
@@ -728,7 +742,9 @@ backend/
 frontend/
   src/               React app: login / sign-up, profile, skill tree, matches, study plan, quizzes, sessions,
                      notifications, admin and question review; English / Hindi / Tamil
-tools/build_index.py regenerates index.json
+tools/
+  build_index.py     regenerates index.json
+  convert_slots.py   backs up and converts a database from three daily slots to hourly ones
 synthetic/
   skills.json        seed skill graph (prerequisite DAG)
   questions.json     starter questions for all 35 skills, imported as pending

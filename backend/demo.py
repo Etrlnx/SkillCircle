@@ -12,8 +12,8 @@ from .ledger import give_starter_credits
 from .models import (Availability, LearningGoal, LearningSession, Mastery, MatchRequest, Question, Quiz,
                      QuizAttempt, SessionMastery, SkillOffered, StudentProfile, User, UserLanguage, db, now, utc_now)
 
-MORNING, AFTERNOON, EVENING = 0, 1, 2
-# name: (free slots every day, skills passed (prerequisites first), skills taught, skills wanted)
+MORNING, AFTERNOON, EVENING = range(6, 12), range(12, 16), range(16, 22)  # hours
+# name: (free hours every day, skills passed (prerequisites first), skills taught, skills wanted)
 PEOPLE = {
     "asha": ((MORNING, EVENING), ["sql"], ["sql"], ["pandas"]),             # swaps with ben
     "ben": ((MORNING, AFTERNOON, EVENING), ["python_basics", "pandas"], ["pandas"], ["sql"]),
@@ -43,7 +43,7 @@ def seed_demo(password=None):
         uid = ids[name] = user.id
         db.session.add(StudentProfile(user_id=uid, name=name.title()))
         db.session.add(UserLanguage(user_id=uid, language="english"))
-        db.session.add_all(Availability(user_id=uid, day=d, slot=s) for d in range(7) for s in slots)
+        db.session.add_all(Availability(user_id=uid, day=d, hour=h) for d in range(7) for block in slots for h in block)
         db.session.add_all(Mastery(user_id=uid, skill_id=k, p_known=0.95) for k in passed)
         db.session.add_all(SkillOffered(user_id=uid, skill_id=k, reported_level=4) for k in teaches)
         db.session.add_all(LearningGoal(user_id=uid, skill_id=k, target_level=4) for k in wants)

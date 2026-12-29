@@ -4,7 +4,7 @@ import { api } from '../api.js'
 import { useAuth } from '../App.jsx'
 import { LangContext, LOCALES, useT } from '../i18n.js'
 import Safety from '../Safety.jsx'
-import { DAYS, SLOTS } from './Profile.jsx'
+import { clock, DAYS, NEXT_DAY_BEFORE } from './Profile.jsx'
 
 // Swap cycles (M8), ranked teachers for each learning goal (M7), and the match requests sent and received.
 export const REASONS = {
@@ -66,13 +66,29 @@ export default function Matches() {
   const partners = (c) => [...new Map(c.steps.flatMap((s) => (s.teacher_id === user.id ? [[s.learner_id, s.learner]]
     : s.learner_id === user.id ? [[s.teacher_id, s.teacher]] : [])))]
 
+  // "day-hour" slots as ranges, days with the same ranges together: "Mon, Tue 06:00–09:00, 22:00–02:00"
+  const freeRanges = (slots) => {
+    const byRanges = new Map()
+    DAYS.forEach((day, d) => {
+      // counted from 04:00, where the day starts, so a night that passes midnight stays one range
+      const at = slots.map((x) => x.split('-').map(Number)).filter(([x]) => x === d)
+        .map(([, h]) => (h < NEXT_DAY_BEFORE ? h + 24 : h)).sort((a, b) => a - b)
+      const ranges = at.filter((h) => !at.includes(h - 1)).map((from) => {
+        let to = from
+        while (at.includes(to)) to += 1
+        return `${clock(from)}–${clock(to)}`
+      }).join(', ')
+      if (ranges) byRanges.set(ranges, [...(byRanges.get(ranges) ?? []), t(day)])
+    })
+    return [...byRanges].map(([ranges, days]) => `${days.join(', ')} ${ranges}`).join('; ')
+  }
+
   // one line per teaching pair, worded for the reader, with their shared free times
   const step = (s) => {
     const mine = s.teacher_id === user.id ? 'You teach {name} {skill}'
       : s.learner_id === user.id ? '{name} teaches you {skill}' : '{name} teaches {learner} {skill}'
-    const times = s.times.map((x) => x.split('-')).map(([d, slot]) => `${t(DAYS[d])} ${t(SLOTS[slot])}`)
     return t(mine, { name: s.teacher_id === user.id ? s.learner : s.teacher, learner: s.learner, skill: skill(s.skill) })
-      + (times.length ? ` · ${t('free together: {times}', { times: times.join(', ') })}` : '')
+      + (s.times.length ? ` · ${t('free together: {times}', { times: freeRanges(s.times) })}` : '')
   }
 
   return (

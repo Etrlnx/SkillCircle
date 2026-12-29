@@ -60,7 +60,7 @@ def another_learner(app, teacher_id, name):
     client = app.test_client()
     uid = signup(client, email=f"{name}@x.ac.in", name=name).json["id"]
     client.put("/api/profile", json=dict(name=name, languages=[dict(language="english")],
-                                         availability=[[day, 0] for day in range(7)]))
+                                         availability=[[day, hour] for day in range(7) for hour in range(6, 16)]))
     agree(app, uid, teacher_id)
     return client
 

@@ -157,10 +157,13 @@ button.link { background: none; color: var(--accent); padding: 0.25rem; }
 .prereq-warning { color: light-dark(#8a5a00, #e0a84a); border-left: 3px solid var(--warn); padding-left: 0.75rem; margin: 0 0 0.75rem; font-size: 0.9rem; }
 .prereq-warning ol { margin: 0.25rem 0 0; padding-left: 1.2rem; }
 
-.grid { border-collapse: collapse; width: 100%; max-width: 26rem; }
-.grid input { width: 1.15rem; height: 1.15rem; }
-.grid th, .grid td { padding: 0.3rem 0.5rem; text-align: center; font-weight: 400; font-size: 0.9rem; }
-.grid th[scope="row"] { text-align: left; color: var(--muted); }
+/* free hours: day and period toggles, then the hours */
+.chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.75rem; }
+.chips button { padding: 0.4rem 0.8rem; font-size: 0.9rem; }
+.chips .count { margin-left: 0.4rem; font-size: 0.75rem; opacity: 0.8; }
+.hours { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr)); gap: 0.6rem 0.5rem; font-size: 0.9rem; }
+.hours span { white-space: nowrap; }
+.hours small { display: block; color: var(--muted); }
 
 /* dashboard and streak */
 .streak { font-size: 1.25rem; font-weight: 600; margin: 0 0 0.25rem; }
@@ -263,7 +266,6 @@ button.theme-toggle {
   .page { padding: 1rem 0.75rem; }
   .card:not(.narrow) { padding: 1rem; }
   fieldset { padding: 0.75rem 0.5rem; }
-  .grid th, .grid td { padding-inline: 0.25rem; }
   .header button.theme-toggle { position: absolute; top: 0.75rem; right: 1rem; margin: 0; }
 }
 

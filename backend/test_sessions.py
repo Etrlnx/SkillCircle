@@ -16,7 +16,7 @@ def master(app, user_id):
         db.session.commit()
 
 
-MORNINGS = [[day, 0] for day in range(7)]
+DAYTIME = [[day, hour] for day in range(7) for hour in range(6, 16)]
 _days = count(1)  # every booking gets its own day, so sessions don't clash
 
 
@@ -28,14 +28,14 @@ def agree(app, learner_id, teacher_id, skill="pandas"):
 
 
 def people(app):
-    """A learner and a teacher of pandas, free every morning, with the request between them accepted."""
+    """A learner and a teacher of pandas, free 06:00-16:00 every day, with the request between them accepted."""
     learner, teacher = app.test_client(), app.test_client()
     a = signup(learner, email="learner@x.ac.in").json["id"]
     b = signup(teacher, email="teacher@x.ac.in").json["id"]
     master(app, b)
     teacher.put("/api/profile/skills", json=dict(offered=[dict(skill="pandas", reported_level=5)]))
     for client, name in ((learner, "Lee"), (teacher, "Tia")):
-        client.put("/api/profile", json=dict(name=name, languages=[dict(language="english")], availability=MORNINGS))
+        client.put("/api/profile", json=dict(name=name, languages=[dict(language="english")], availability=DAYTIME))
     agree(app, a, b)
     return learner, teacher, a, b
 
@@ -180,7 +180,7 @@ def test_booking_needs_agreement_a_shared_slot_and_no_clash(app):
     learner, teacher, a, b = people(app)
     day = datetime.now(timezone.utc).date() + timedelta(days=400)
     at = lambda time, **extra: book(learner, b, starts_at=f"{day}T{time}", **extra)
-    assert at("13:00:00+05:30").status_code == 409                   # afternoon: neither is free
+    assert at("17:00:00+05:30").status_code == 409                   # evening: neither is free
     assert at("10:00:00+05:30", mode="in_person").status_code == 400  # where?
     assert at("10:00:00+05:30", mode="phone").status_code == 400
     r = at("10:00:00+05:30", mode="in_person", location="  Library  ")
@@ -199,9 +199,9 @@ def test_booking_needs_agreement_a_shared_slot_and_no_clash(app):
 def test_booking_options_list_agreed_teachers_and_shared_slots(app):
     learner, teacher, a, b = people(app)
     teacher.put("/api/profile", json=dict(name="Tia", languages=[dict(language="english")],
-                                          availability=[[2, 0], [3, 2]]))
+                                          availability=[[2, 10], [3, 22]]))
     [option] = learner.get("/api/booking-options").json["options"]
-    assert (option["teacher_id"], option["name"], option["skill"], option["slots"]) == (b, "Tia", "pandas", [[2, 0]])
+    assert (option["teacher_id"], option["name"], option["skill"], option["slots"]) == (b, "Tia", "pandas", [[2, 10]])
     assert teacher.get("/api/booking-options").json["options"] == []
 
 

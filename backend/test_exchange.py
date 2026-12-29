@@ -7,7 +7,7 @@ from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 from backend.test_matching import person
 from backend.test_sessions import agree, book, confirm, money, start, take_quizzes
 
-FREE = [(day, 0) for day in range(7)]
+FREE = [(day, hour) for day in range(7) for hour in range(6, 16)]
 
 
 def ring(app, slots=(FREE, FREE, FREE)):
@@ -30,8 +30,8 @@ def test_three_cycle_is_proposed_and_becomes_active_when_all_accept(app):
     assert cycle["status"] == "proposed" and not cycle["accepted"]
     assert [(s["teacher_id"], s["learner_id"], s["skill"]) for s in cycle["steps"]] == [
         (a, c, "sql"), (c, b, "git"), (b, a, "pandas")]
-    mornings = [f"{day}-0" for day in range(7)]
-    assert [s["times"] for s in cycle["steps"]] == [mornings, [], mornings]  # only your own pairs' times
+    shared = [f"{day}-{hour}" for day, hour in FREE]
+    assert [s["times"] for s in cycle["steps"]] == [shared, [], shared]     # only your own pairs' times
 
     url = f"/api/cycles/{cycle['id']}/accept"
     assert book(ann, b).status_code == 409                           # proposed: nothing agreed yet
@@ -48,7 +48,7 @@ def test_pairs_need_a_shared_free_slot_but_the_cycle_does_not(app):
 
 
 def test_no_cycle_without_a_shared_slot_for_every_pair(app):
-    ring(app, slots=(FREE, FREE, [(5, 2)]))
+    ring(app, slots=(FREE, FREE, [(5, 17)]))
     assert run(app) == 0
 
 

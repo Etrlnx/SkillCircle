@@ -3,6 +3,8 @@
 Pure logic. A factor left out of the dict is dropped and the other weights are rescaled, so the
 score stays 0-100 (the synthetic evaluation uses this to measure what the teaching score adds).
 """
+from datetime import timedelta
+
 from core.credits import expected_hours
 from core.skill_tree import MASTERED
 
@@ -11,8 +13,8 @@ TARGET_GAP = 0.3         # "one step ahead" scores highest
 BEGINNER_SHARE = 0.3     # a learner is a beginner under this share of the topic's expected hours
 TARGET_MASTERY = {3: 0.6, 4: 0.75, 5: 0.9}  # goal target level -> mastery
 NO_HISTORY_TEACHING = 0.5  # teaching factor before there is a score: the same as a gain of zero
-# the hours behind the availability grid: (first hour, end hour) of morning, afternoon and evening
-SLOT_HOURS = ((6, 12), (12, 17), (17, 22))
+DAY_STARTS = 4           # a day in the availability grid runs from 04:00 to 04:00 the next morning
+ONLINE_ONLY = (20, 6)    # no meeting in person from 20:00 to 06:00
 # factor: (beginner weight, continuing weight)
 WEIGHTS = {"teaching": (30, 15), "level_fit": (20, 30), "reliability": (15, 15),
            "availability": (15, 15), "goal_fit": (10, 15)}
@@ -50,12 +52,27 @@ def reliability(attended, total):
 
 
 def slot_of(moment):
-    """The (day, slot) of the availability grid a session starting at this local time falls in, or None.
+    """The (day, hour) of the availability grid that this local time falls in.
 
-    day 0 is Monday; slot 0 morning, 1 afternoon, 2 evening.
+    day 0 is Monday; hour is the clock hour the one-hour slot starts. 00:00 to 04:00 belongs to the day before.
     """
-    return next(((moment.weekday(), slot) for slot, (first, end) in enumerate(SLOT_HOURS)
-                 if first <= moment.hour < end), None)
+    return (moment - timedelta(hours=DAY_STARTS)).weekday(), moment.hour
+
+
+def slots_covered(starts_at, hours):
+    """Every slot a session starting at this local time runs into."""
+    hour, end = starts_at.replace(minute=0, second=0, microsecond=0), starts_at + timedelta(hours=hours)
+    slots = set()
+    while hour < end:
+        slots.add(slot_of(hour))
+        hour += timedelta(hours=1)
+    return slots
+
+
+def online_only(slots):
+    """Whether any of these slots is at night, when people may only meet online."""
+    first, end = ONLINE_ONLY
+    return any(hour >= first or hour < end for _, hour in slots)
 
 
 def availability_overlap(learner_slots, teacher_slots):

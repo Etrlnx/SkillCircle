@@ -2,7 +2,8 @@
 from datetime import datetime
 
 from core.matching import (availability_overlap, eligible, goal_fit, is_beginner, level_fit, match_score,
-                           reliability, slot_of, teaching_factor, top_reasons)
+                           online_only, reliability, slot_of, slots_covered,
+                           teaching_factor, top_reasons)
 
 
 def close(a, b):
@@ -59,7 +60,19 @@ def test_score_and_reasons():
 
 def test_slot_of_a_start_time():
     monday = lambda hour, minute=0: slot_of(datetime(2026, 1, 5, hour, minute))
-    assert monday(6) == (0, 0) and monday(11, 30) == (0, 0)
-    assert monday(12) == (0, 1) and monday(17) == (0, 2) and monday(21, 30) == (0, 2)
-    assert monday(5, 30) is None and monday(22) is None
-    assert slot_of(datetime(2026, 1, 11, 9)) == (6, 0)          # Sunday
+    assert monday(4) == (0, 4) and monday(11, 30) == (0, 11) and monday(23) == (0, 23)
+    assert slot_of(datetime(2026, 1, 6, 0)) == (0, 0)           # just after midnight is still Monday evening
+    assert slot_of(datetime(2026, 1, 6, 3, 30)) == (0, 3)
+    assert slot_of(datetime(2026, 1, 6, 4)) == (1, 4)           # Tuesday starts
+    assert slot_of(datetime(2026, 1, 5, 2)) == (6, 2)           # early Monday belongs to Sunday
+
+
+def test_every_hour_a_session_runs_into_is_a_slot_and_night_is_online_only():
+    monday = lambda hour, minute=0: datetime(2026, 1, 5, hour, minute)
+    assert slots_covered(monday(10), 1) == {(0, 10)}
+    assert slots_covered(monday(10, 30), 1) == {(0, 10), (0, 11)}
+    assert slots_covered(monday(23), 2) == {(0, 23), (0, 0)}    # over midnight
+    assert slots_covered(monday(3, 30), 1) == {(6, 3), (0, 4)}  # over 04:00, into the next day
+    night = lambda hour, minute, hours: online_only(slots_covered(monday(hour, minute), hours))
+    assert not night(19, 0, 1) and not night(6, 0, 1)           # ending at 20:00, starting at 06:00
+    assert night(19, 30, 1) and night(20, 0, 0.5) and night(5, 30, 1) and night(1, 0, 1)

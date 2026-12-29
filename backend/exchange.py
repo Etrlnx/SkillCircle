@@ -95,7 +95,7 @@ def cycle_json(cycle):
         times = sorted(slots_of(m.user_id) & slots_of(m.teaches_user_id)) if mine else []
         steps.append(dict(teacher_id=m.user_id, teacher=name_of(m.user_id), learner_id=m.teaches_user_id,
                           learner=name_of(m.teaches_user_id), skill=m.skill_id, accepted=m.accepted,
-                          times=[f"{day}-{slot}" for day, slot in times]))
+                          times=[f"{day}-{hour}" for day, hour in times]))
     return dict(id=cycle.id, status=cycle.status, expires_at=cycle.expires_at.isoformat() + "Z",
                 swap_gap=SWAP_MAX_GAP_HOURS, accepted=by_teacher[uid].accepted, steps=steps)
 

@@ -1,6 +1,6 @@
 """Booking, confirmation and reviews (M10); credits and learning hours (M5); teacher scores (M6).
 
-A session is booked from an accepted match request or an active cycle (M7, M8), at a time both people
+A session is booked from an accepted match request or an active cycle (M7, M8), in hours both people
 marked as free. Availability has no time zone: it is read in the zone the booking was sent in.
 """
 from datetime import datetime, timedelta, timezone
@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from flask import Blueprint, abort, g, jsonify
 
 from core.credits import SPEND_PER_HOUR, expected_hours, is_stuck, swap_is_free
-from core.matching import SLOT_HOURS, slot_of
+from core.matching import online_only, slots_covered
 from core.skill_tree import MASTERED
 from core.streak import weekly_streak
 from core.teaching import MIN_SESSIONS, learning_gain, teaching_score
@@ -27,6 +27,7 @@ bp = Blueprint("sessions", __name__, url_prefix="/api")
 MAX_SESSION_HOURS = 4
 MAX_LOCATION, MAX_COMMENT = 200, 1000
 MODES = ("online", "in_person")
+CAMPUS_OFFSET = timedelta(hours=5, minutes=30)  # IST
 OUTCOMES = ("completed", "no_show_learner", "no_show_teacher", "no_show_both")
 
 
@@ -39,10 +40,10 @@ def confirmed_sessions(**filters):
 
 def streak_of(user_id):
     """(weeks in a row, whether this week is done), from sessions both people confirmed."""
-    # ponytail: days are read in UTC; 06:00-22:00 IST falls on the same UTC date
-    days = [s.starts_at.date() for role in ("learner_id", "teacher_id")
+    # ponytail: days are read in the campus time zone; stored per user once there is more than one
+    days = [(s.starts_at + CAMPUS_OFFSET).date() for role in ("learner_id", "teacher_id")
             for s in confirmed_sessions(**{role: user_id})]
-    return weekly_streak(days, utc_now().date())
+    return weekly_streak(days, (utc_now() + CAMPUS_OFFSET).date())
 
 
 def shown_streak(user_id):
@@ -151,8 +152,8 @@ def end_cycle(cycle, by):
 
 
 def slots_of(user_id):
-    """The (day, slot) pairs the user marked as free."""
-    return {(a.day, a.slot) for a in Availability.query.filter_by(user_id=user_id)}
+    """The (day, hour) slots the user marked as free."""
+    return {(a.day, a.hour) for a in Availability.query.filter_by(user_id=user_id)}
 
 
 def teaches(teacher_id, skill_id):
@@ -303,7 +304,7 @@ def booking_options():
     options = [dict(teacher_id=t, name=name_of(t), skill=k, slots=sorted(free & slots_of(t)),
                     blocked=booking_block(uid, k))
                for t, k in sorted(pairs) if not blocked(t, uid) and teaches(t, k)]
-    return jsonify(options=options, slot_hours=SLOT_HOURS, max_hours=MAX_SESSION_HOURS)
+    return jsonify(options=options, max_hours=MAX_SESSION_HOURS)
 
 
 @bp.post("/sessions")
@@ -311,8 +312,9 @@ def booking_options():
 def book_session():
     """The learner books a teacher who agreed to teach the skill.
 
-    starts_at is ISO 8601 and its wall-clock time must fall in a slot both people are free; send the
-    local offset (UTC if none). mode is "online" (default) or "in_person", which needs a location.
+    starts_at is ISO 8601; both people must be free in every hour the session runs into, read from its
+    wall-clock time, so send the local offset (UTC if none). mode is "online" (default) or "in_person", which
+    needs a location and is refused from 20:00 to 06:00.
     """
     data = json_body()
     uid = g.user.id
@@ -346,8 +348,11 @@ def book_session():
     if reason:
         abort(409, reason)
     # ponytail: one time zone per campus; store a zone on each profile once people are in different ones
-    if slot_of(local) not in slots_of(uid) & slots_of(teacher_id):
+    wanted = slots_covered(local, hours)
+    if not wanted <= slots_of(uid) & slots_of(teacher_id):
         abort(409, "pick a time when you are both free")
+    if mode == "in_person" and online_only(wanted):
+        abort(400, "sessions from 20:00 to 06:00 are online only")
     if clashes(uid, starts_at, hours) or clashes(teacher_id, starts_at, hours):
         abort(409, "one of you already has a session then")
     swap = active_swap(teacher_id, uid, skill_id)  # fixed at booking, so cancelling later changes nothing

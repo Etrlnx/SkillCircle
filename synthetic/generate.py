@@ -30,7 +30,8 @@ BRANCH_AFFINITY = {
     "Design": {"programming": 0.2, "data_ml": 0.1, "web": 0.5, "math": 0.1, "design": 1.0, "electronics": 0.1, "hobby": 0.6},
 }
 HOT_SKILLS = {"python_basics", "machine_learning", "react", "deep_learning", "ui_ux", "guitar", "sql"}
-SLOTS = 21               # 7 days x (morning, afternoon, evening)
+SLOTS = 21               # 7 days x (morning, afternoon, evening): people are free in blocks
+BLOCK_HOURS = (range(6, 12), range(12, 16), range(16, 22))  # the app's one-hour slots in each block
 TEACH_THRESHOLD = 0.6    # self-reported level at which people list a skill to teach
 MAX_CANDIDATES = 15      # how many teachers one search result page shows
 NO_BOOK_UTILITY = 4.0    # utility of "book nobody"; tunes the booking rate
@@ -78,6 +79,13 @@ def add_split(df, weeks):
     train_end, val_end = round(weeks * 2 / 3), round(weeks * 5 / 6)
     df["split"] = np.select([df["week"] <= train_end, df["week"] <= val_end], ["train", "val"], "test")
     return df
+
+
+def hourly(row):
+    """One student's blocks as 7 days x 24 hours, "1" = free."""
+    free = {day * 24 + h for day in range(7) for block, hours in enumerate(BLOCK_HOURS) if row[day * 3 + block]
+            for h in hours}
+    return "".join("1" if i in free else "0" for i in range(7 * 24))
 
 
 def simulate(n, weeks, seed):
@@ -240,7 +248,7 @@ def simulate(n, weeks, seed):
         "students": pd.DataFrame(dict(student=range(n), year=year, branch=branch, joined_week=joined,
                                       preferred_language=preferred,
                                       languages=[";".join(sorted(ls)) for ls in languages],
-                                      availability=["".join("1" if a else "0" for a in row) for row in avail])),
+                                      availability=[hourly(row) for row in avail])),
         "teaches": pd.DataFrame(teaches.values()),
         "wants": pd.DataFrame(wants),
         "quiz_attempts": add_split(pd.DataFrame(quiz_rows), weeks),

@@ -9,7 +9,7 @@ from backend.models import LearningSession, User, db
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 from backend.test_exchange import active_ring, ring, run
 from backend.test_matching import accept, person
-from backend.test_sessions import MORNINGS, book, confirm, people, start
+from backend.test_sessions import DAYTIME, book, confirm, people, start
 
 
 @pytest.fixture(autouse=True)
@@ -20,8 +20,8 @@ def no_llm(monkeypatch):
 
 def pair(app):
     """Asha and Ben, who can each teach the other, with Asha's request accepted and Ben's still waiting."""
-    asha, a = person(app, "asha", slots=MORNINGS, teaches=["sql"], wants=["pandas"])
-    ben, b = person(app, "ben", slots=MORNINGS, teaches=["pandas"], wants=["sql"])
+    asha, a = person(app, "asha", slots=DAYTIME, teaches=["sql"], wants=["pandas"])
+    ben, b = person(app, "ben", slots=DAYTIME, teaches=["pandas"], wants=["sql"])
     accept(asha, ben, b, "pandas")
     waiting = ben.post("/api/match-requests", json=dict(teacher_id=a, skill="sql")).json["id"]
     return asha, a, ben, b, waiting
