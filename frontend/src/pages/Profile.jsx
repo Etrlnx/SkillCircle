@@ -80,7 +80,7 @@ function SkillRows({ title, rows, setRows, skills, levelKey, levels, exclude, ne
       {rows.map((row, i) => {
         const skill = skills.find((s) => s.id === row.skill)
         // path: every unmastered skill up to this one, prerequisites first
-        const first = warnPrereqs ? skill.path.filter((id) => id !== skill.id) : []
+        const first = skill.path.filter((id) => id !== skill.id)
         return (
           <Fragment key={row.skill}>
             <div className="row">
@@ -96,13 +96,15 @@ function SkillRows({ title, rows, setRows, skills, levelKey, levels, exclude, ne
               <button type="button" className="link" onClick={() => setRows(rows.filter((_, j) => j !== i))}>{t('Remove')}</button>
             </div>
             {first.length > 0 && (
-              <div className="prereq-warning" role="status">
-                {t('Master these before you can teach {skill}:', { skill: skill.name })}
+              /* a rule for teaching, only advice for learning */
+              <div className={warnPrereqs ? 'prereq-warning' : 'prereq-warning suggestion'} role="status">
+                {t(warnPrereqs ? 'Master these before you can teach {skill}:' : '{skill} builds on other skills. Try to understand or master these first:', { skill: skill.name })}
                 <ol>
                   {first.map((id) => (
                     <li key={id}><Link to={`/quiz/placement?skill=${id}`}>{skills.find((s) => s.id === id).name}</Link></li>
                   ))}
                 </ol>
+                <Link className="btn secondary" to="/skills">{t('See skill tree')}</Link>
               </div>
             )}
           </Fragment>
