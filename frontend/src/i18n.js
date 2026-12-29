@@ -32,6 +32,8 @@ const STRINGS = {
   'Sign up': ['साइन अप करें', 'பதிவு செய்'],
   'Name': ['नाम', 'பெயர்'],
   'Email': ['ईमेल', 'மின்னஞ்சல்'],
+  'Show password': ['पासवर्ड दिखाएँ', 'கடவுச்சொல்லைக் காட்டு'],
+  'Hide password': ['पासवर्ड छिपाएँ', 'கடவுச்சொல்லை மறை'],
   'Password': ['पासवर्ड', 'கடவுச்சொல்'],
   'I agree that my quiz results and progress are stored and shown only to me and my session partners.': [
     'मैं सहमत हूँ कि मेरे क्विज़ परिणाम और प्रगति सहेजे जाएँ और केवल मुझे तथा मेरे सत्र साथियों को दिखाए जाएँ।',

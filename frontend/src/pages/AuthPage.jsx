@@ -13,6 +13,8 @@ export default function AuthPage({ mode }) {
   const [form, setForm] = useState({ name: '', email: '', password: '', consent: false })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [shown, setShown] = useState(false)
+  const reveal = t(shown ? 'Hide password' : 'Show password')
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
 
   async function submit(e) {
@@ -37,11 +39,22 @@ export default function AuthPage({ mode }) {
         <label>{t('Name')}<input value={form.name} onChange={set('name')} required autoComplete="name" /></label>
       )}
       <label>{t('Email')}<input type="email" value={form.email} onChange={set('email')} required autoComplete="email" /></label>
-      <label>
-        {t('Password')}
-        <input type="password" value={form.password} onChange={set('password')} required minLength={signup ? 8 : undefined}
-               autoComplete={signup ? 'new-password' : 'current-password'} />
-      </label>
+      {/* the eye sits outside the label, so the field is still called just "Password" */}
+      <div className="password">
+        <label>
+          {t('Password')}
+          <input type={shown ? 'text' : 'password'} value={form.password} onChange={set('password')} required
+                 minLength={signup ? 8 : undefined} autoComplete={signup ? 'new-password' : 'current-password'}
+                 autoCapitalize="off" spellCheck={false} />
+        </label>
+        <button type="button" onClick={() => setShown(!shown)} aria-label={reveal} title={reveal}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+            <circle cx="12" cy="12" r="3" />
+            {!shown && <path d="M4 4l16 16" />} {/* the icon shows the state: crossed while hidden */}
+          </svg>
+        </button>
+      </div>
       {signup && (
         <label className="check">
           <input type="checkbox" checked={form.consent} onChange={set('consent')} required />
