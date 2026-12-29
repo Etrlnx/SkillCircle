@@ -39,7 +39,7 @@ SKILLS_FILE = ROOT / "synthetic" / "skills.json"
 QUESTIONS_FILE = ROOT / "synthetic" / "questions.json"
 FRONTEND_DIST = ROOT / "frontend" / "dist"
 MAX_BODY_BYTES = 1_000_000  # far above any form in the app
-SESSION_IDLE_LIMIT = timedelta(minutes=10)  # README "Trust and safety"; every request restarts it
+SESSION_IDLE_LIMIT = timedelta(minutes=30)  # README "Trust and safety"; every request restarts it
 
 
 @event.listens_for(Engine, "connect")
