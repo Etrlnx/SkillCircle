@@ -169,6 +169,8 @@ button.link { background: none; color: var(--accent); padding: 0.25rem; }
 /* darker than --warn in light mode, so the small text stays readable */
 .prereq-warning { color: light-dark(#8a5a00, #e0a84a); border-left: 3px solid var(--warn); padding-left: 0.75rem; margin: 0 0 0.75rem; font-size: 0.9rem; }
 .prereq-warning ol { margin: 0.25rem 0 0; padding-left: 1.2rem; }
+.prereq-warning.suggestion { color: inherit; border-left-color: var(--accent); }
+.prereq-warning .btn { display: inline-block; margin-top: 0.5rem; padding: 0.4rem 0.9rem; }
 
 /* free hours: day and period toggles, then the hours */
 .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.75rem; }
