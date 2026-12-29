@@ -20,7 +20,9 @@ def take(app, client, kind, right=True, **target):
     """Start a quiz through the API and answer every question correctly, or every one wrongly."""
     quiz = client.post("/api/quizzes", json=dict(kind=kind, **target)).json
     with app.app_context():
-        key = [db.session.get(Question, q["id"]).answer_index for q in quiz["questions"]]
+        banked = [db.session.get(Question, q["id"]) for q in quiz["questions"]]
+        # the position of the right option as this quiz shows it
+        key = [q["options"].index(b.options[b.answer_index]) for q, b in zip(quiz["questions"], banked)]
     answers = key if right else [(k + 1) % len(q["options"]) for k, q in zip(key, quiz["questions"])]
     r = client.post(f"/api/quizzes/{quiz['id']}/answers", json=dict(answers=answers))
     assert r.status_code == 200, r.json

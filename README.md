@@ -263,7 +263,7 @@ The database is one file, `instance/skillcircle.db`.
 
 `Users` (with role: student/admin) · `StudentProfiles` · `UserLanguages` · `Availability` ·
 `Skills` · `SkillPrerequisites` · `SkillsOffered` · `LearningGoals` · `QuestionBank` ·
-`Quizzes` · `QuizAttempts` · `Mastery` · `MatchRequests` · `ExchangeCycles` · `ExchangeCycleMembers` ·
+`Quizzes` · `QuizStrikes` · `QuizAttempts` · `SessionExams` · `Mastery` · `MatchRequests` · `ExchangeCycles` · `ExchangeCycleMembers` ·
 `Sessions` (confirmed hours) · `SessionMastery` · `Reviews` · `CreditLedger` · `StudyPlans` · `Notifications` · `Reports` · `Blocks` (safety)
 
 Main relationships, split by area (conceptual; [backend/models.py](backend/models.py) has the exact schema):
@@ -369,10 +369,22 @@ not ready is shown which prerequisites to learn first.
 
 Self-reported levels are kept for display only; listing a skill to teach requires the quiz.
 
-**Quiz rules.** A placement quiz has 10 questions and starts from a 0.3 prior. Retaking it uses only
-questions the student has not been asked before. The pre-quiz closes when the session starts and the
-post-quiz opens when it ends. Scored quizzes show the score, not the answers; practice quizzes show
-answers and explanations and don't change mastery.
+**Quiz rules.** A placement quiz starts from a 0.3 prior. Every quiz shows its questions and their options in
+a new order.
+
+| Rule | How it works |
+|---|---|
+| Placement length | 10 questions. 5 for Spanish, Japanese, guitar, music theory, public speaking, Figma, UI/UX and Photoshop. 20 for Machine Learning, Deep Learning, NLP and Computer Vision (4 or more skills underneath), 8 of them hard. A long quiz opens once 10 questions are approved |
+| Retake | Any time. After a score of half or less, the next placement repeats the questions missed and fills up with others, new ones first. Above half, it is a fresh draw |
+| Practice | Always the same 5 questions of a skill (its first 5 approved). Not scored; shows answers and explanations. Placement and session quizzes avoid them while the bank has enough others; if an open quiz uses any, practice waits until it is submitted |
+| Session quizzes | The pre-quiz closes when the session starts and the post-quiz opens when it ends. Questions not asked before come first |
+| Exam mode | Always on for a placement; a teacher can turn it on for a session's two quizzes until the pre-quiz is opened; a student can switch it on and off in practice |
+| Strikes | One per switch of tab or window or exit from fullscreen, and one for leaving an exam and coming back. The 5th voids the attempt: nothing is graded, mastery does not change and the next placement ignores it. In practice it only closes the quiz |
+
+Scored quizzes show the score, not the answers. A retake can be passed by learning the repeated questions; this
+is accepted, as learning them teaches the material. Exam mode is a light deterrent, not proof: a second device
+or screenshots get past it, and the strikes are what the browser reports. Stricter exams would need Safe Exam
+Browser or a similar contracted tool.
 
 ### 3. Credits and learning hours
 

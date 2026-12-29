@@ -1,7 +1,11 @@
 """Question bank review and quizzes (M4, README "Assessment").
 
 A quiz is stored when it is issued, so its questions can't be re-rolled or chosen by the client.
-Placement, pre- and post-session answers update BKT mastery (core/bkt.py); practice does not.
+Each quiz shows its questions and their options in its own order. Placement, pre- and post-session answers update
+BKT mastery (core/bkt.py); practice does not.
+
+Exam mode is always on for a placement, and on for a session's quizzes when its teacher asks. The browser
+reports each time the student leaves; EXAM_STRIKES of them void the attempt. A deterrent, not proof.
 """
 import random
 from collections import Counter
@@ -11,17 +15,27 @@ from flask import Blueprint, abort, current_app, g, jsonify, request
 
 from core.bkt import PLACEMENT_PRIOR, update
 
-from .api import mastery_of
+from .api import load_skills, mastery_of
 from .auth import admin_required, json_body, login_required
 from .generator import DIFFICULTIES, GenerationError, clean_question, generate_questions
 from .ledger import is_settled
-from .models import LearningSession, Mastery, Question, Quiz, QuizAttempt, Skill, db, now
+from .models import (LearningSession, Mastery, Question, Quiz, QuizAttempt, QuizStrikes, SessionExam, Skill, db,
+                     locked, now)
 from .sessions import finish, locked_session, utc_now
 
 bp = Blueprint("quizzes", __name__, url_prefix="/api")
 
 PLACEMENT_QUESTIONS, PRE_QUESTIONS, POST_QUESTIONS, PRACTICE_QUESTIONS = 10, 3, 5, 5
+SHORT_PLACEMENT, LONG_PLACEMENT = 5, 20
 SIZES = dict(placement=PLACEMENT_QUESTIONS, pre=PRE_QUESTIONS, post=POST_QUESTIONS, practice=PRACTICE_QUESTIONS)
+# languages, music, speaking and the design tools get the short placement quiz
+SHORT_SKILLS = frozenset({"figma", "ui_ux", "photoshop", "guitar", "music_theory", "public_speaking", "spanish",
+                          "japanese"})
+LONG_SKILLS_BENEATH = 4  # a skill with this many skills under it gets the long placement quiz
+LONG_HARD = 8            # hard questions, which apply those skills, in a long placement quiz
+RETAKE_SHARE = 0.5       # a placement scored at or under this share repeats what was missed
+EXAM_STRIKES = 5
+VOIDED = "this attempt is void: you reached 5 strikes in exam mode"
 MAX_GENERATE = 10
 STATUSES = ("pending", "approved", "rejected")
 
@@ -112,39 +126,91 @@ def check_window(s, kind):
             abort(409, "there is no pre-quiz for this session, so it can't have a post-quiz")
 
 
+def placement_size(skill_id):
+    if len(load_skills()[1].learning_path(skill_id, {})) > LONG_SKILLS_BENEATH:  # the path includes the skill
+        return LONG_PLACEMENT
+    return SHORT_PLACEMENT if skill_id in SHORT_SKILLS else PLACEMENT_QUESTIONS
+
+
+def missed_questions(user_id, skill_id):
+    """Questions the next placement must repeat: those missed last time, unless more than half were right."""
+    voided = db.select(QuizStrikes.quiz_id).where(QuizStrikes.strikes >= EXAM_STRIKES)
+    last = (Quiz.query.filter_by(user_id=user_id, skill_id=skill_id, kind="placement")
+            .filter(Quiz.submitted_at.is_not(None), Quiz.id.not_in(voided)).order_by(Quiz.id.desc()).first())
+    if last is None:
+        return set()
+    attempts = QuizAttempt.query.filter_by(user_id=user_id, skill_id=skill_id, kind="placement")
+    latest = {a.question_id: a.correct for a in attempts.order_by(QuizAttempt.id)}
+    graded = [i for i in last.question_ids if i in latest]
+    if sum(latest[i] for i in graded) > RETAKE_SHARE * len(graded):
+        return set()
+    return {i for i in graded if not latest[i]}
+
+
 def draw_questions(user_id, skill_id, kind):
-    """Random approved questions, spread across difficulties, ones the user hasn't been asked first.
+    """The approved questions for a new quiz, in random order.
 
-    Placement only uses new questions, so retaking it can't be passed from memory. Practice shows
-    answers, so it leaves out whatever is in the user's unfinished scored quizzes.
+    Practice is always the same set: the skill's first PRACTICE_QUESTIONS. Scored quizzes keep off that set
+    while the bank has enough besides it, as practice shows the answers. A placement repeats what was missed
+    last time (missed_questions) and fills up with questions not asked before, spread across difficulties.
     """
-    pool = Question.query.filter_by(skill_id=skill_id, status="approved").all()
+    pool = Question.query.filter_by(skill_id=skill_id, status="approved").order_by(Question.id).all()
+    practice = {q.id for q in pool[:PRACTICE_QUESTIONS]}
     mine = Quiz.query.filter_by(user_id=user_id, skill_id=skill_id).all()
-    seen = {i for quiz in mine for i in quiz.question_ids}
-    if kind == "placement":
-        pool = [q for q in pool if q.id not in seen]
-    elif kind == "practice":
-        pending = {i for quiz in mine if quiz.submitted_at is None and quiz.kind != "practice"
-                   for i in quiz.question_ids}
-        pool = [q for q in pool if q.id not in pending]
+    if kind == "practice":
+        unfinished = {i for quiz in mine if quiz.submitted_at is None and quiz.kind != "practice"
+                      for i in quiz.question_ids}
+        if not practice:
+            abort(409, "not enough approved questions for this skill yet")
+        if practice & unfinished:
+            abort(409, "finish your open quiz on this skill first: it uses some of the practice questions")
+        return random.sample(sorted(practice), len(practice))
 
-    size = SIZES[kind]
-    if len(pool) < (1 if kind == "practice" else size):
+    size = placement_size(skill_id) if kind == "placement" else SIZES[kind]
+    # a long quiz still opens with 10 approved, so a bank that is half reviewed does not lock the skill
+    if len(pool) < min(size, PLACEMENT_QUESTIONS):
         abort(409, "not enough approved questions for this skill yet")
+    missed = missed_questions(user_id, skill_id) if kind == "placement" else set()
+    seen = {i for quiz in mine for i in quiz.question_ids}
     random.shuffle(pool)
     rank, keys = Counter(), {}
     for q in pool:
-        old = q.id in seen
-        keys[q.id] = (old, rank[old, q.difficulty])
-        rank[old, q.difficulty] += 1
-    return [q.id for q in sorted(pool, key=lambda q: keys[q.id])[:size]]
+        # before and after a session, a new question matters more than keeping off the practice set
+        group = (q.id not in missed, q.id in practice, q.id in seen)
+        if kind != "placement":
+            group = (q.id in seen, q.id in practice)
+        keys[q.id] = (group, rank[group, q.difficulty])
+        rank[group, q.difficulty] += 1
+    ordered = sorted(pool, key=lambda q: keys[q.id])
+
+    chosen = [q for q in ordered if q.id in missed]
+    if size == LONG_PLACEMENT:
+        short_of = max(0, LONG_HARD - sum(q.difficulty == "hard" for q in chosen))
+        chosen += [q for q in ordered if q.difficulty == "hard" and q not in chosen][:short_of]
+        ordered = sorted(ordered, key=lambda q: q.difficulty == "hard")  # then easy and medium
+    chosen += [q for q in ordered if q not in chosen]
+    return random.sample([q.id for q in chosen[:size]], len(chosen[:size]))
+
+
+def option_order(quiz_id, question):
+    """The order this quiz shows a question's options in: fixed for the quiz, different between quizzes."""
+    count = len(question.options)
+    return random.Random(f"{quiz_id}:{question.id}").sample(range(count), count)
+
+
+def exam_on(quiz):
+    return quiz.kind == "placement" or (
+        quiz.session_id is not None and db.session.get(SessionExam, quiz.session_id) is not None)
 
 
 def quiz_json(quiz):
     """What the person taking the quiz sees: no answers."""
     questions = [db.session.get(Question, i) for i in quiz.question_ids]
+    taken = db.session.get(QuizStrikes, quiz.id)
     return dict(id=quiz.id, kind=quiz.kind, skill=quiz.skill_id, session_id=quiz.session_id,
-                questions=[dict(id=q.id, difficulty=q.difficulty, prompt=q.prompt, options=q.options)
+                exam=exam_on(quiz), started=taken is not None, strikes=taken.strikes if taken else 0,
+                questions=[dict(id=q.id, difficulty=q.difficulty, prompt=q.prompt,
+                                options=[q.options[i] for i in option_order(quiz.id, q)])
                            for q in questions])
 
 
@@ -182,6 +248,46 @@ def start_quiz():
     return jsonify(quiz_json(quiz)), 201
 
 
+@bp.post("/quizzes/<int:quiz_id>/exam")
+@login_required
+def exam_event(quiz_id):
+    """Exam mode, {event}: "start" (also after a reload), "leave" (a strike) or "return".
+
+    One exit costs one strike: nothing more is counted until "return" or the next "start". Starting an exam
+    that was already started is itself a strike, unless the exit that led here was counted already.
+    """
+    event = json_body().get("event")
+    if event not in ("start", "leave", "return"):
+        abort(400, "event must be start, leave or return")
+    quiz = locked(Quiz, quiz_id)  # so two reports at once can't count as one, or land after a submit
+    if quiz is None or quiz.user_id != g.user.id:
+        abort(404, "no such quiz")
+    if not exam_on(quiz):
+        abort(400, "exam mode is off for this quiz")
+    row = db.session.get(QuizStrikes, quiz.id, populate_existing=True)
+    if quiz.submitted_at is not None:
+        abort(409, VOIDED if row and row.strikes >= EXAM_STRIKES else "this quiz has already been answered")
+    if event == "start":
+        if row is None:
+            row = QuizStrikes(quiz_id=quiz.id, strikes=0)
+            db.session.add(row)
+        elif not row.away:
+            row.strikes += 1
+        row.away = False
+    elif row is None:
+        abort(409, "the exam has not been started")
+    elif event == "return":
+        row.away = False
+    elif not row.away:
+        row.strikes += 1
+        row.away = True
+    void = row.strikes >= EXAM_STRIKES
+    if void:  # closed with nothing graded, so mastery stays as it was
+        quiz.submitted_at = now()
+    db.session.commit()
+    return jsonify(strikes=row.strikes, void=void)
+
+
 @bp.post("/quizzes/<int:quiz_id>/answers")
 @login_required
 def submit_quiz(quiz_id):
@@ -201,10 +307,12 @@ def submit_quiz(quiz_id):
             abort(409, f"you have already taken this {quiz.kind}-quiz")
     # claiming the quiz takes SQLite's write lock, so a double submit can't count twice
     if not Quiz.query.filter_by(id=quiz.id, submitted_at=None).update({"submitted_at": now()}):
-        abort(409, "this quiz has already been answered")
+        row = db.session.get(QuizStrikes, quiz.id)
+        abort(409, VOIDED if row and row.strikes >= EXAM_STRIKES else "this quiz has already been answered")
 
     # a question the reviewer has since rejected may be wrong, so it doesn't count
-    graded = [(q, a == q.answer_index) for q, a in zip(questions, answers) if q.status == "approved"]
+    graded = [(q, option_order(quiz.id, q)[a] == q.answer_index)  # a is the position the student saw
+              for q, a in zip(questions, answers) if q.status == "approved"]
     db.session.add_all(QuizAttempt(user_id=g.user.id, skill_id=quiz.skill_id, question_id=q.id,
                                    session_id=quiz.session_id, kind=quiz.kind, correct=correct)
                        for q, correct in graded)
@@ -224,6 +332,7 @@ def submit_quiz(quiz_id):
     result = dict(score=sum(c for _, c in graded), total=len(graded),
                   mastery=mastery_of(g.user.id).get(quiz.skill_id, 0.0))
     if quiz.kind == "practice":  # scored quizzes keep their answers secret, to stay usable
-        result["review"] = [dict(id=q.id, correct=c, answer_index=q.answer_index, explanation=q.explanation)
+        result["review"] = [dict(id=q.id, correct=c, explanation=q.explanation,
+                                 answer_index=option_order(quiz.id, q).index(q.answer_index))
                             for q, c in graded]
     return jsonify(result)

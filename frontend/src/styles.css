@@ -213,6 +213,14 @@ textarea { font: inherit; background: var(--card); color: var(--ink); padding: 0
 .row .grow { flex: 1; }
 .prompt { margin: 0 0 0.75rem; white-space: pre-wrap; }
 label.check.option { margin-bottom: 0.4rem; }
+
+/* exam mode: the text can't be copied, and the app scrolls above a strip kept for the status button, so the
+   button never covers an option or Submit */
+.card.exam { user-select: none; -webkit-user-select: none; }
+.examdock { position: fixed; right: 1rem; bottom: 0.6rem; z-index: 11; }
+.examdock p { margin: 0; padding: 0.55rem 1.2rem; border-radius: 999px; background: var(--button); color: #fff; font-weight: 600; }
+:root:has(.examdock) #root { height: calc(100dvh - 4rem); min-height: 0; overflow: auto; }
+:root:has(.examdock) .sidebar { max-height: calc(100dvh - 4rem) !important; }
 .list { list-style: none; padding: 0; }
 
 /* study plan */

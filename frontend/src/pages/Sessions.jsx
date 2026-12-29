@@ -210,6 +210,17 @@ function Session({ session: s, names, onChange }) {
   const cancelled = s.status === 'cancelled'
   const happened = s.status === 'scheduled' || s.status === 'completed'
   const agreedBoth = s.learner_confirmed && s.teacher_confirmed
+  const choosesExam = !learner && s.status === 'scheduled' && now < start
+
+  async function setExam(on) {
+    setError('')
+    try {
+      await api(`/sessions/${s.id}/exam`, { method: 'PUT', body: { on } })
+    } catch (err) {
+      setError(err.message)
+    }
+    onChange()
+  }
 
   async function cancel() {
     setError('')
@@ -242,6 +253,15 @@ function Session({ session: s, names, onChange }) {
           {s.review.comment && <span className="muted"> · {s.review.comment}</span>}
         </>
       )}
+      {choosesExam ? (
+        <label className="check">
+          <input type="checkbox" checked={s.exam} disabled={s.exam_locked} onChange={(e) => setExam(e.target.checked)} />
+          <span>
+            {t('Exam mode for the session quizzes')}
+            {s.exam_locked && <span className="muted"> · {t('locked: the pre-quiz has been opened')}</span>}
+          </span>
+        </label>
+      ) : s.exam && happened && !s.settled && <><br /><span className="muted">{t('Exam mode is on for the quizzes.')}</span></>}
       <div className="row">
         {learner && happened && now < start && <Link to={`/quiz/pre?session=${s.id}`}>{t('Pre-quiz')}</Link>}
         {learner && happened && now >= end && !s.settled && <Link to={`/quiz/post?session=${s.id}`}>{t('Post-quiz')}</Link>}

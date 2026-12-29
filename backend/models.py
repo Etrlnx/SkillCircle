@@ -159,6 +159,20 @@ class QuizAttempt(db.Model):
     __table_args__ = (one_of("kind", ("placement", "pre", "post", "practice")),)
 
 
+class QuizStrikes(db.Model):
+    """Exam mode on a quiz: a row means the exam was started. A table of its own, as there are no migrations."""
+    __tablename__ = "quiz_strikes"
+    quiz_id = db.Column(db.Integer, db.ForeignKey("quizzes.id", ondelete="CASCADE"), primary_key=True)
+    strikes = db.Column(db.Integer, nullable=False, default=0)
+    away = db.Column(db.Boolean, nullable=False, default=False)  # a strike is counted and they haven't returned
+
+
+class SessionExam(db.Model):
+    """Present when the teacher turned exam mode on for a session's pre- and post-quiz; off without a row."""
+    __tablename__ = "session_exams"
+    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id", ondelete="CASCADE"), primary_key=True)
+
+
 class Mastery(db.Model):
     """BKT estimate P(user knows skill). No row means 0."""
     __tablename__ = "mastery"

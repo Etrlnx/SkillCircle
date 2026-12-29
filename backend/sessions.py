@@ -17,7 +17,8 @@ from .api import int_in, load_skills, mastery_of
 from .auth import admin_required, json_body, login_required
 from .ledger import balance, has_quizzes, is_settled, paid_sessions, settle
 from .models import (Availability, CreditEntry, ExchangeCycle, ExchangeCycleMember, LearningSession, MatchRequest,
-                     QuizAttempt, Review, SessionMastery, SharedStreak, Skill, SkillOffered, db, locked, utc_now)
+                     Quiz, QuizAttempt, Review, SessionExam, SessionMastery, SharedStreak, Skill, SkillOffered, db,
+                     locked, utc_now)
 from .notifications import notify_session
 from .safety import blocked, name_of
 
@@ -165,12 +166,19 @@ def review_json(s):
     return dict(rating=review.rating, comment="" if hidden else review.comment)
 
 
+def exam_locked(s):
+    """The teacher's choice is fixed once the learner has been issued the pre-quiz, or the session is on."""
+    return (s.status != "scheduled" or s.starts_at <= utc_now()
+            or Quiz.query.filter_by(session_id=s.id, kind="pre").first() is not None)
+
+
 def session_json(s):
     return dict(id=s.id, learner_id=s.learner_id, teacher_id=s.teacher_id, skill=s.skill_id,
                 learner=name_of(s.learner_id), teacher=name_of(s.teacher_id),
                 starts_at=s.starts_at.isoformat() + "Z", hours=s.hours, mode=s.mode, location=s.location,
                 status=s.status, learner_confirmed=s.learner_confirmed, teacher_confirmed=s.teacher_confirmed,
-                swap=s.cycle_id is not None, settled=is_settled(s.id), review=review_json(s))
+                swap=s.cycle_id is not None, settled=is_settled(s.id), review=review_json(s),
+                exam=db.session.get(SessionExam, s.id) is not None, exam_locked=exam_locked(s))
 
 
 def locked_session(session_id):
@@ -345,6 +353,27 @@ def cancel_session(session_id):
         abort(409, "only a session that hasn't started can be cancelled")
     s.status = "cancelled"
     notify_session(s.teacher_id if g.user.id == s.learner_id else s.learner_id, "session_cancelled", s)
+    db.session.commit()
+    return jsonify(session_json(s))
+
+
+@bp.put("/sessions/<int:session_id>/exam")
+@login_required
+def set_exam_mode(session_id):
+    """The teacher turns exam mode for this session's quizzes on or off: {on: true}."""
+    on = json_body().get("on")
+    s = own_session(session_id)
+    if g.user.id != s.teacher_id:
+        abort(403, "only the teacher can change exam mode")
+    if not isinstance(on, bool):
+        abort(400, "on must be true or false")
+    if exam_locked(s):
+        abort(409, "exam mode can't change once the pre-quiz is opened or the session has started")
+    row = db.session.get(SessionExam, s.id)
+    if on and row is None:
+        db.session.add(SessionExam(session_id=s.id))
+    elif not on and row is not None:
+        db.session.delete(row)
     db.session.commit()
     return jsonify(session_json(s))
 
