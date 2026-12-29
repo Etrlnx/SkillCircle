@@ -52,15 +52,22 @@ body::before {
   -webkit-mask-image: radial-gradient(circle at var(--sun-x) var(--sun-y), #000 0 12%, #0006 45%, transparent 85%);
   mask-image: radial-gradient(circle at var(--sun-x) var(--sun-y), #000 0 12%, #0006 45%, transparent 85%);
 }
-:root[data-daypart="night"] body::after {
+/* stars: two repeating fields of dots that blink out of step, so it looks scattered */
+:root[data-daypart="night"] body::after, :root[data-daypart="night"]::after {
   content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0.55;
   background-image:
-    radial-gradient(1.5px 1.5px at 20% 30%, var(--accent), transparent),
-    radial-gradient(1px 1px at 70% 65%, var(--accent), transparent),
-    radial-gradient(1px 1px at 45% 85%, var(--accent), transparent),
-    radial-gradient(2px 2px at 85% 45%, var(--accent), transparent);
+    radial-gradient(circle at 20% 30%, var(--accent) 0 1.4px, transparent 2.4px),
+    radial-gradient(circle at 70% 65%, var(--accent) 0 1px, transparent 2px),
+    radial-gradient(circle at 45% 85%, var(--accent) 0 1px, transparent 2px),
+    radial-gradient(circle at 85% 45%, var(--accent) 0 1.8px, transparent 3px);
   background-size: 230px 190px, 170px 210px, 310px 270px, 410px 330px;
 }
+:root[data-daypart="night"]::after { background-size: 290px 250px, 190px 230px, 370px 310px, 260px 200px; }
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-daypart="night"] body::after { animation: twinkle 2.3s ease-in-out infinite alternate; }
+  :root[data-daypart="night"]::after { animation: twinkle 3.7s ease-in-out -1.5s infinite alternate; }
+}
+@keyframes twinkle { from { opacity: 0.1; } to { opacity: 0.9; } }
 
 * { box-sizing: border-box; }
 html { scrollbar-width: none; } /* no page scrollbar; wheel, touch and keys still scroll */
