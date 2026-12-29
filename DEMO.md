@@ -34,7 +34,8 @@ flask --app backend run
 ```
 
 Open http://localhost:5000 in two windows: a normal one and a private one, so two people can be logged in.
-To start over, stop the server, delete `instance/demo.db*` and seed again.
+To start over, stop the server, delete `instance/demo.db*` and seed again. A demo database from before
+one-hour slots needs the same, or `python tools/convert_slots.py instance/demo.db`.
 
 ## 3. The walk-through
 

@@ -5,7 +5,67 @@ import { useAuth } from '../App.jsx'
 import { LANGUAGES, useT } from '../i18n.js'
 
 export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-export const SLOTS = ['Morning', 'Afternoon', 'Evening']
+// The one-hour slots of a day, which runs from 04:00 to 04:00: a period's hours are the clock hour each starts.
+export const PERIODS = [
+  { name: 'Morning', hours: [4, 5, 6, 7, 8, 9, 10, 11] },
+  { name: 'Noon', hours: [12, 13, 14, 15] },
+  { name: 'Evening', hours: [16, 17, 18, 19, 20, 21, 22, 23, 0, 1, 2, 3] },
+]
+export const NEXT_DAY_BEFORE = 4 // hours under this are early the next calendar day
+export const clock = (hour) => `${String(hour % 24).padStart(2, '0')}:00`
+
+// Pick a day, then a period, then tick its hours. `free` holds "day-hour" keys.
+function FreeHours({ free, setFree }) {
+  const t = useT()
+  const [day, setDay] = useState(0)
+  const [period, setPeriod] = useState(0)
+  const keys = (d, p) => PERIODS[p].hours.map((h) => `${d}-${h}`)
+  const count = (list) => list.filter((k) => free.has(k)).length
+  const change = (list, on) => {
+    const next = new Set(free)
+    list.forEach((k) => (on ? next.add(k) : next.delete(k)))
+    setFree(next)
+  }
+  const shown = keys(day, period)
+  const late = PERIODS[period].hours.some((h) => h < NEXT_DAY_BEFORE)
+
+  // a row of toggle buttons, each with how many hours are ticked under it
+  const choose = (label, names, selected, select, ticked) => (
+    <div className="chips" role="group" aria-label={t(label)}>
+      {names.map((name, i) => (
+        <button type="button" key={name} className={i === selected ? '' : 'secondary'} aria-pressed={i === selected}
+                onClick={() => select(i)}>
+          {t(name)}{ticked(i) > 0 && <span className="count">{ticked(i)}</span>}
+        </button>
+      ))}
+    </div>
+  )
+
+  return (
+    <>
+      {choose('Day', DAYS, day, setDay, (d) => count(PERIODS.flatMap((_, p) => keys(d, p))))}
+      {choose('Time of day', PERIODS.map((p) => p.name), period, setPeriod, (p) => count(keys(day, p)))}
+      <label className="check option">
+        <input type="checkbox" checked={count(shown) === shown.length}
+               onChange={(e) => change(shown, e.target.checked)} />
+        {t('Select all')}
+      </label>
+      {late && <p className="muted">{t('Hours after midnight fall on the next day, {day}.', { day: t(DAYS[(day + 1) % 7]) })}</p>}
+      <div className="hours">
+        {PERIODS[period].hours.map((h) => (
+          <label className="check" key={h}>
+            <input type="checkbox" checked={free.has(`${day}-${h}`)}
+                   onChange={(e) => change([`${day}-${h}`], e.target.checked)} />
+            <span>
+              {clock(h)}–{clock(h + 1)}
+              {h < NEXT_DAY_BEFORE && <small>{t(DAYS[(day + 1) % 7])}</small>}
+            </span>
+          </label>
+        ))}
+      </div>
+    </>
+  )
+}
 const TARGETS = { 3: 'Comfortable', 4: 'Confident', 5: 'Expert' }
 
 // One list of skill rows (to teach or to learn), each a skill plus a level.
@@ -184,22 +244,7 @@ export default function Profile() {
 
       <fieldset>
         <legend>{t('When are you free?')}</legend>
-        <table className="grid">
-          <thead><tr><th></th>{SLOTS.map((slot) => <th key={slot} scope="col">{t(slot)}</th>)}</tr></thead>
-          <tbody>
-            {DAYS.map((day, d) => (
-              <tr key={day}>
-                <th scope="row">{t(day)}</th>
-                {SLOTS.map((slot, s) => (
-                  <td key={slot}>
-                    <input type="checkbox" aria-label={`${t(day)} ${t(slot)}`} checked={form.availability.has(`${d}-${s}`)}
-                           onChange={() => toggle('availability', `${d}-${s}`)} />
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <FreeHours free={form.availability} setFree={(availability) => set({ availability })} />
       </fieldset>
 
       <SkillRows title="Skills I can teach" rows={form.offered} setRows={(offered) => set({ offered })}

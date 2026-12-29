@@ -8,7 +8,7 @@ no preferred language, and subject and language are hard filters rather than the
 from backend.models import Question, QuizAttempt, db
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 from backend.test_matching import person
-from backend.test_sessions import MORNINGS, book, confirm, money, start
+from backend.test_sessions import DAYTIME, book, confirm, money, start
 
 
 def bank(app):
@@ -33,7 +33,7 @@ def register(app, name, passes=(), teaches=(), wants=()):
     """Sign up, fill in the profile, pass placement quizzes (prerequisites first) and list skills."""
     client = app.test_client()
     uid = signup(client, email=f"{name}@x.ac.in", name=name).json["id"]
-    profile = dict(name=name, languages=[dict(language="english")], availability=MORNINGS)
+    profile = dict(name=name, languages=[dict(language="english")], availability=DAYTIME)
     assert client.put("/api/profile", json=profile).status_code == 200
     for skill in passes:
         assert take(app, client, "placement", skill=skill)["mastery"] > 0.85
@@ -65,7 +65,7 @@ def test_register_match_request_book_and_quiz(app):
     assert lee.post("/api/auth/login", json=dict(email="lee@x.ac.in", password="longenough")).status_code == 200
 
     # profile management
-    update = dict(name="Lee K", education_level="B.Tech year 1", availability=MORNINGS,
+    update = dict(name="Lee K", education_level="B.Tech year 1", availability=DAYTIME,
                   languages=[dict(language="english"), dict(language="hindi")])
     assert lee.put("/api/profile", json=update).status_code == 200
     profile = lee.get("/api/profile").json
@@ -134,10 +134,10 @@ def test_three_person_cycle_from_the_command_line_to_active(app):
 
 def test_ranking_follows_level_and_goal(app):
     from backend.models import Mastery
-    lee, a = person(app, "lee", slots=MORNINGS, wants=["pandas"])
+    lee, a = person(app, "lee", slots=DAYTIME, wants=["pandas"])
     lee.put("/api/profile/skills", json=dict(goals=[dict(skill="pandas", target_level=5)]))  # mastery 0.9
-    _, near = person(app, "near", slots=MORNINGS, teaches=["pandas"])
-    _, far = person(app, "far", slots=MORNINGS, teaches=["pandas"])
+    _, near = person(app, "near", slots=DAYTIME, teaches=["pandas"])
+    _, far = person(app, "far", slots=DAYTIME, teaches=["pandas"])
     with app.app_context():
         for uid, p in ((near, 0.86), (far, 0.92)):
             db.session.get(Mastery, (uid, "pandas")).p_known = p

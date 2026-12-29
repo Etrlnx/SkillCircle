@@ -50,7 +50,7 @@ Same seed and arguments → identical files.
 | joined_week | 1 for most; first-years join between weeks 1 and 8 (cold start) |
 | preferred_language | hindi, english or tamil |
 | languages | All languages spoken, `;`-separated (includes the preferred one) |
-| availability | 21 characters, 1 = free: Monday morning, Monday afternoon, Monday evening, … Sunday evening |
+| availability | 168 characters, 1 = free: one per hour, Monday 00:00 to Sunday 23:00 (day × 24 + hour). Students are free in whole blocks: 06:00–12:00, 12:00–16:00 or 16:00–22:00, never at night |
 
 **skills.csv** — copy of [skills.json](skills.json): id, name, domain, difficulty (0–1), prereqs (`;`-separated ids).
 

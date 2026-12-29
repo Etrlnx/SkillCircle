@@ -10,6 +10,8 @@ const KINDS = {
   request_declined: ['{name} declined your request for {skill}', '/matches'],
   request_cancelled: ['{name} cancelled the request for {skill}', '/matches'],
   cycle_invite: ['Swap proposed: you would teach {name} {skill}. Answer within 48 hours.', '/matches'],
+  cycle_ended: ['Your swap with {name} has ended', '/matches'],
+  session_off: ['Your {skill} session with {name} of {time} was cancelled', '/sessions'],
   booked: ['{name} booked a {skill} session with you: {time}', '/sessions'],
   session_cancelled: ['{name} cancelled the {skill} session of {time}', '/sessions'],
   confirm: ['{name} has confirmed the {skill} session of {time}. Now confirm it yourself.', '/sessions'],

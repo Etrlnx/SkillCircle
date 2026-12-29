@@ -81,7 +81,7 @@ def get_profile():
         education_level=profile.education_level,
         show_streak=db.session.get(SharedStreak, uid) is not None,
         languages=[dict(language=l.language) for l in UserLanguage.query.filter_by(user_id=uid)],
-        availability=sorted([a.day, a.slot] for a in Availability.query.filter_by(user_id=uid)),
+        availability=sorted([a.day, a.hour] for a in Availability.query.filter_by(user_id=uid)),
         offered=[dict(skill=o.skill_id, reported_level=o.reported_level) for o in SkillOffered.query.filter_by(user_id=uid)],
         goals=[dict(skill=l.skill_id, target_level=l.target_level) for l in LearningGoal.query.filter_by(user_id=uid)],
     )
@@ -90,7 +90,7 @@ def get_profile():
 @bp.put("/profile")
 @login_required
 def update_profile():
-    """Replace name, education level, languages and availability slots; show_streak only if sent."""
+    """Replace name, education level, languages and free hours; show_streak only if sent."""
     data = json_body()
     name = str(data.get("name", "")).strip()
     if not name or len(name) > 100:
@@ -108,8 +108,8 @@ def update_profile():
 
     slots = data.get("availability", [])
     if not isinstance(slots, list) or not all(isinstance(s, list) and len(s) == 2 for s in slots):
-        abort(400, "availability must be a list of [day, slot] pairs")
-    slots = {(int_in(d, 0, 6, "day"), int_in(s, 0, 2, "slot")) for d, s in slots}
+        abort(400, "availability must be a list of [day, hour] pairs")
+    slots = {(int_in(d, 0, 6, "day"), int_in(h, 0, 23, "hour")) for d, h in slots}
 
     show_streak = data.get("show_streak")
     if show_streak is not None and not isinstance(show_streak, bool):
@@ -125,7 +125,7 @@ def update_profile():
     UserLanguage.query.filter_by(user_id=uid).delete()
     db.session.add_all(UserLanguage(user_id=uid, language=code) for code in codes)
     Availability.query.filter_by(user_id=uid).delete()
-    db.session.add_all(Availability(user_id=uid, day=d, slot=s) for d, s in slots)
+    db.session.add_all(Availability(user_id=uid, day=d, hour=h) for d, h in slots)
     db.session.commit()
     return get_profile()
 

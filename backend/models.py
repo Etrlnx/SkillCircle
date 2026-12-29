@@ -65,12 +65,13 @@ class UserLanguage(db.Model):
 
 
 class Availability(db.Model):
-    """One free slot: day 0 = Monday ... 6 = Sunday; slot 0 morning, 1 afternoon, 2 evening."""
+    """One free hour: day 0 = Monday ... 6 = Sunday; hour 0-23 is when it starts. Hours 0-3 are early the next
+    morning (core/matching.py slot_of). Databases from before hourly slots: tools/convert_slots.py."""
     __tablename__ = "availability"
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     day = db.Column(db.Integer, primary_key=True)
-    slot = db.Column(db.Integer, primary_key=True)
-    __table_args__ = (db.CheckConstraint("day BETWEEN 0 AND 6"), db.CheckConstraint("slot BETWEEN 0 AND 2"))
+    hour = db.Column(db.Integer, primary_key=True)
+    __table_args__ = (db.CheckConstraint("day BETWEEN 0 AND 6"), db.CheckConstraint("hour BETWEEN 0 AND 23"))
 
 
 class SharedStreak(db.Model):

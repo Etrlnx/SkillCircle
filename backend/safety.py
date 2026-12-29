@@ -45,7 +45,10 @@ def shared_cycles(user_id, other_id):
 
 
 def sever(user_id, other_id):
-    """End what is still open between two people: requests, cycles and sessions that haven't started."""
+    """End what is still open between two people: requests, cycles and sessions that haven't started. A cycle
+    takes its free sessions with it, the third member's too."""
+    from .sessions import end_cycle  # here, as sessions imports this module
+
     def between(model):
         return (((model.learner_id == user_id) & (model.teacher_id == other_id))
                 | ((model.learner_id == other_id) & (model.teacher_id == user_id)))
@@ -58,7 +61,7 @@ def sever(user_id, other_id):
     for cycle_id in shared_cycles(user_id, other_id):
         cycle = db.session.get(ExchangeCycle, cycle_id)
         if cycle.status in ("proposed", "active"):
-            cycle.status = "dissolved"
+            end_cycle(cycle, user_id)
 
 
 def chosen_person(data):

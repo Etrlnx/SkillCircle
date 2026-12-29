@@ -4,7 +4,7 @@ import { api } from '../api.js'
 import { useAuth } from '../App.jsx'
 import { LangContext, LOCALES, useT } from '../i18n.js'
 import Safety from '../Safety.jsx'
-import { SLOTS } from './Profile.jsx'
+import { NEXT_DAY_BEFORE, PERIODS } from './Profile.jsx'
 
 // Booking from shared free times, confirming and reviewing (M10), for both the learner and the teacher,
 // with the session quizzes and your scores as a teacher.
@@ -23,17 +23,38 @@ function withOffset(date) {
     + `${offset < 0 ? '-' : '+'}${pad(Math.floor(size / 60))}:${pad(size % 60)}`
 }
 
-// Every date in the next two weeks that falls on a shared slot, with the start times still to come.
-function freeTimes(slots, slotHours) {
+// the grid's slot a moment falls in (core/matching.py slot_of): 00:00 to 04:00 belongs to the day before
+function slotKey(x) {
+  const day = new Date(x.getFullYear(), x.getMonth(), x.getDate() - (x.getHours() < NEXT_DAY_BEFORE ? 1 : 0))
+  return `${(day.getDay() + 6) % 7}-${x.getHours()}` // the grid starts on Monday
+}
+
+// whether every hour a session runs into is in the shared free slots
+function fits(free, start, hours) {
+  const end = start.getTime() + hours * 3600000
+  for (let at = new Date(start).setMinutes(0, 0, 0); at < end; at += 3600000) {
+    if (!free.has(slotKey(new Date(at)))) return false
+  }
+  return true
+}
+
+// whether a session runs into the hours when people may only meet online, 20:00 to 06:00
+function atNight(start, hours) {
+  const from = start.getHours() + start.getMinutes() / 60
+  return from < 6 || from + hours > 20
+}
+
+// Each period in the next two weeks with a shared free time still to come. Yesterday counts too: its evening
+// runs into today.
+function freeTimes(free) {
   const now = new Date()
-  return Array.from({ length: DAYS_AHEAD }, (_, ahead) => {
-    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + ahead)
-    const day = (date.getDay() + 6) % 7 // the grid starts on Monday
-    return slots.filter(([d]) => d === day).map(([, slot]) => {
-      const [first, end] = slotHours[slot]
-      const times = Array.from({ length: (end - first) * 2 }, (_, i) =>
-        new Date(date.getFullYear(), date.getMonth(), date.getDate(), first, i * 30))
-      return { key: `${date.toLocaleDateString('en-CA')}-${slot}`, date, slot, times: times.filter((x) => x > now) }
+  return Array.from({ length: DAYS_AHEAD + 1 }, (_, i) => {
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i - 1)
+    return PERIODS.map((period) => {
+      const times = period.hours.flatMap((h) => [0, 30].map((minute) => new Date(date.getFullYear(), date.getMonth(),
+        date.getDate() + (h < NEXT_DAY_BEFORE ? 1 : 0), h, minute)))
+      return { key: `${date.toLocaleDateString('en-CA')}-${period.name}`, date, period: period.name,
+               times: times.filter((x) => x > now && fits(free, x, 0.5)) }
     })
   }).flat().filter((x) => x.times.length > 0)
 }
@@ -47,10 +68,17 @@ function Booking({ booking, names, onBooked }) {
   const set = (patch) => setForm({ ...form, ...patch })
 
   const option = booking.options[form.who] ?? booking.options[0]
-  const days = freeTimes(option.slots, booking.slot_hours)
+  const free = new Set(option.slots.map(([d, h]) => `${d}-${h}`))
+  const days = freeTimes(free)
+  const date = (x) => x.toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' })
   const day = days.find((d) => d.key === form.when) ?? days[0]
   const time = day?.times.find((x) => String(x.getTime()) === form.time) ?? day?.times[0]
+  // only the lengths that stay inside the free hours from this start
   const lengths = Array.from({ length: booking.max_hours * 2 }, (_, i) => (i + 1) / 2)
+    .filter((h) => time && fits(free, time, h))
+  const hours = lengths.includes(Number(form.hours)) ? Number(form.hours) : lengths.filter((h) => h <= 1).pop()
+  const night = Boolean(time) && atNight(time, hours)
+  const mode = night ? 'online' : form.mode
 
   async function book(e) {
     e.preventDefault()
@@ -61,7 +89,7 @@ function Booking({ booking, names, onBooked }) {
         method: 'POST',
         body: {
           teacher_id: option.teacher_id, skill: option.skill, starts_at: withOffset(time),
-          hours: Number(form.hours), mode: form.mode, location: form.location,
+          hours, mode, location: form.location,
         },
       })
       set({ location: '' })
@@ -96,7 +124,7 @@ function Booking({ booking, names, onBooked }) {
             <select value={day.key} onChange={(e) => set({ when: e.target.value, time: '' })}>
               {days.map((d) => (
                 <option key={d.key} value={d.key}>
-                  {d.date.toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' })} · {t(SLOTS[d.slot])}
+                  {date(d.date)} · {t(d.period)}
                 </option>
               ))}
             </select>
@@ -107,25 +135,32 @@ function Booking({ booking, names, onBooked }) {
               {day.times.map((x) => (
                 <option key={x.getTime()} value={String(x.getTime())}>
                   {x.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}
+                  {x.getDate() !== day.date.getDate() && ` · ${date(x)}`}
                 </option>
               ))}
             </select>
           </label>
+          {time.getDate() !== day.date.getDate() && (
+            <p className="warn">{t('This session is on the next day: {date}.', { date: date(time) })}</p>
+          )}
           <label>
             {t('Length')}
-            <select value={form.hours} onChange={(e) => set({ hours: e.target.value })}>
+            <select value={hours} onChange={(e) => set({ hours: e.target.value })}>
               {lengths.map((h) => <option key={h} value={h}>{t('{hours} h', { hours: h })}</option>)}
             </select>
           </label>
           <label>
             {t('How you will meet')}
-            <select value={form.mode} onChange={(e) => set({ mode: e.target.value })}>
-              {Object.entries(MODES).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
+            <select value={mode} onChange={(e) => set({ mode: e.target.value })}>
+              {Object.entries(MODES).map(([value, label]) => (
+                <option key={value} value={value} disabled={night && value === 'in_person'}>{t(label)}</option>
+              ))}
             </select>
           </label>
+          {night && <p className="muted">{t('Sessions from 20:00 to 06:00 are online only.')}</p>}
           <label>
-            {t(form.mode === 'in_person' ? 'Where you will meet' : 'Meeting link (optional)')}
-            <input value={form.location} maxLength={200} required={form.mode === 'in_person'}
+            {t(mode === 'in_person' ? 'Where you will meet' : 'Meeting link (optional)')}
+            <input value={form.location} maxLength={200} required={mode === 'in_person'}
                    onChange={(e) => set({ location: e.target.value })} />
           </label>
           <button disabled={busy}>{t('Book session')}</button>

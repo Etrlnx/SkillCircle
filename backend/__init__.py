@@ -22,7 +22,7 @@ from pathlib import Path
 
 import click
 from flask import Flask, abort, jsonify, request, send_from_directory
-from sqlalchemy import event
+from sqlalchemy import event, inspect
 from sqlalchemy.engine import Engine
 from werkzeug.exceptions import HTTPException, NotFound
 
@@ -75,6 +75,7 @@ def create_app(test_config=None):
     app.extensions["limiter"] = Limiter()
     with app.app_context():
         # ponytail: create_all, no migrations yet; add Alembic once a deployed database needs schema changes
+        check_slots_converted()
         db.create_all()
         if Skill.query.count() == 0:
             seed_skills(json.loads(SKILLS_FILE.read_text()))
@@ -175,6 +176,14 @@ def create_app(test_config=None):
         click.echo(f"{user.email} is now an admin")
 
     return app
+
+
+def check_slots_converted():
+    """Refuse a database from before hourly slots: create_all would leave its old table in place."""
+    inspector = inspect(db.engine)
+    if inspector.has_table("availability") and any(c["name"] == "slot" for c in inspector.get_columns("availability")):
+        raise RuntimeError("this database still has three slots a day: stop the app and run "
+                           f"`python tools/convert_slots.py \"{db.engine.url.database}\"`")
 
 
 def import_questions(items):
