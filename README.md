@@ -608,6 +608,10 @@ credits, so the learner can no longer pay.
   owner. Sessions, with their place and review, go to the two people in them and to admins. Other students
   see a name, a match score with its reasons, and shared free times. The score and reasons are worked out
   from mastery, so they hint at it; the underlying values stay on the server.
+- **AI model:** today the only model runs on this machine (Ollama), so nothing leaves it. A switch to the
+  Gemini API, a global service, is planned. Irrelevant data is never shared through that API: each call
+  sends only what the request needs, and never names, mobile numbers, emails, ID numbers or text typed by
+  users.
 - **Admin page:** reports, unsettled sessions, users, skills and question review. There is no way to suspend
   an account yet.
 
