@@ -14,6 +14,9 @@ export const REASONS = {
   availability: 'free when you are',
   goal_fit: 'reaches your target level',
 }
+// asked before the two clicks that also cancel booked sessions
+const LEAVE_WARNING = "Leave this swap? It ends for everyone in it, and its upcoming free sessions are cancelled. This can't be undone."
+const CANCEL_WARNING = "Cancel this request? Upcoming sessions booked for it are cancelled, and any swap it is part of ends. This can't be undone."
 const STATUS = { pending: 'Waiting for a reply', accepted: 'Accepted', declined: 'Declined', cancelled: 'Cancelled' }
 const OPEN = ['pending', 'accepted']
 const SWAP = {
@@ -124,7 +127,8 @@ export default function Matches() {
                   ))}
                   <span>
                     {proposed && !c.accepted && <><button onClick={answer('accept')}>{t('Accept')}</button>{' '}</>}
-                    <button className="secondary" onClick={answer('leave')}>
+                    <button className="secondary"
+                            onClick={() => (proposed || window.confirm(t(LEAVE_WARNING))) && answer('leave')()}>
                       {t(proposed && !c.accepted ? 'Decline' : 'Leave')}
                     </button>
                   </span>
@@ -188,7 +192,10 @@ export default function Matches() {
                     )}
                     {r.status === 'accepted' && !teaching && <><Link to="/sessions">{t('Book a session')}</Link>{' '}</>}
                     {(r.status === 'accepted' || (r.status === 'pending' && !teaching)) && (
-                      <button className="secondary" onClick={answer('cancel')}>{t('Cancel')}</button>
+                      <button className="secondary"
+                              onClick={() => (r.status !== 'accepted' || window.confirm(t(CANCEL_WARNING))) && answer('cancel')()}>
+                        {t('Cancel')}
+                      </button>
                     )}
                   </span>
                   <Safety userId={teaching ? r.learner_id : r.teacher_id} name={r.name} onBlocked={load} />
