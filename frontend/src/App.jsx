@@ -101,7 +101,7 @@ export default function App() {
     <AuthContext.Provider value={{ user, setUser }}>
       <LangContext.Provider value={lang}>
       {user
-        ? <Sidebar lang={lang} onLang={pickLang} unread={unread}><ThemeToggle /></Sidebar>
+        ? <><Sidebar lang={lang} onLang={pickLang} unread={unread} /><ThemeToggle /></>
         : <Header />}
       <main className="page">
         <Routes>

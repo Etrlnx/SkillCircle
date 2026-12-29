@@ -38,8 +38,8 @@ function Icon({ name }) {
 
 const onPhone = () => matchMedia('(max-width: 600px)').matches
 
-// The header when logged in: names when open, icons only when shrunk. children is the theme toggle.
-export default function Sidebar({ lang, onLang, unread, children }) {
+// The header when logged in: names when open, icons only when shrunk.
+export default function Sidebar({ lang, onLang, unread }) {
   const t = useT()
   const { user, setUser } = useAuth()
   const navigate = useNavigate()
@@ -83,7 +83,6 @@ export default function Sidebar({ lang, onLang, unread, children }) {
               .map(([code, name]) => <option key={code} value={code}>{name}</option>)}
           </select>
         )}
-        {children}
         <button type="button" className="side-item" onClick={logout} title={open ? undefined : t('Log out')}>
           <Icon name="logout" />
           <span className="side-label">{t('Log out')}</span>
