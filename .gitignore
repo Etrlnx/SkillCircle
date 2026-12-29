@@ -6,6 +6,7 @@ kg.json
 TASKS.md
 index.json
 .venv/
+.env
 .pytest_cache/
 instance/
 frontend/node_modules/

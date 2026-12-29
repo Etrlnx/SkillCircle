@@ -1,10 +1,11 @@
 """M9 API tests: building, editing and regenerating study plans. The LLM is never called."""
+import json
 from datetime import date, datetime, timedelta
 
 import pytest
 from sqlalchemy.orm import Session
 
-from backend import plans
+from backend import generator, plans
 from backend.generator import GenerationError, write_activities
 from backend.models import LearningSession, Mastery, SessionMastery, StudyPlan, db
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
@@ -193,3 +194,33 @@ def test_ollama_not_running_is_a_generation_error(monkeypatch):
     monkeypatch.setattr("urllib.request.urlopen", refused)
     with pytest.raises(GenerationError):
         write_activities("Pandas", [dict(skill="sql", name="SQL", hours=1)])
+
+
+def test_ollama_then_groq_then_gemini(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    monkeypatch.setenv("GROQ_API_KEY", "q")
+    reply = json.dumps(dict(steps=[dict(skill="sql", activities="join two tables", revision="")]))
+    replies = {
+        generator.URL: dict(done_reason="stop", message=dict(content=reply)),
+        generator.GROQ_URL: dict(choices=[dict(finish_reason="stop", message=dict(content=reply))]),
+        generator.GEMINI_URL: dict(candidates=[dict(finishReason="STOP", content=dict(parts=[dict(text=reply)]))]),
+    }
+    down, asked, sent = set(), [], []
+
+    def post(body, url=generator.URL, headers=None, timeout=None):
+        asked.append(url)
+        sent.append(json.dumps(body))
+        if url in down:
+            raise OSError("429")
+        return replies[url]
+
+    monkeypatch.setattr(generator, "_post", post)
+    steps = [dict(skill="sql", name="SQL", hours=1, email="a@b.edu")]
+    for url in replies:
+        asked.clear()
+        assert write_activities("SQL", steps)["sql"]["activities"] == "join two tables"
+        assert asked[-1] == url and set(asked[:-1]) == down
+        down.add(url)
+    with pytest.raises(GenerationError, match="Ollama.*Groq.*Gemini"):
+        write_activities("SQL", steps)
+    assert not any("a@b.edu" in body for body in sent)

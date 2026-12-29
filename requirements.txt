@@ -5,3 +5,4 @@ pytest
 flask
 waitress
 flask-sqlalchemy
+python-dotenv

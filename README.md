@@ -83,7 +83,7 @@ python tools/convert_slots.py
 | Database | SQLite via SQLAlchemy (skill graph as an adjacency table) |
 | MVP logic | Plain Python in `core/`: skill tree (graphlib), BKT update, rule-based score, cycle finding (NetworkX) |
 | v2 ML | LightGBM, pyBKT, PuLP, PyTorch (optional DKT) |
-| LLM | Qwen 3.5 9B, run locally with Ollama: quiz generation, study-plan activities; v2: prerequisite extraction |
+| LLM | Qwen 3.5 9B locally with Ollama, then Groq, then Gemini: quiz generation, study-plan activities; v2: prerequisite extraction |
 
 ### Project workflow
 
@@ -174,7 +174,7 @@ flowchart TD
     FL --> API[API modules<br/>backend/]
     API --> CORE[Rules<br/>core/]
     API --> ORM[models.py<br/>SQLAlchemy] --> DB[(SQLite)]
-    API --> GEN[generator.py] --> LLM[[Ollama<br/>qwen3.5:9b]]
+    API --> GEN[generator.py] --> LLM[[Ollama, Groq,<br/>Gemini]]
 ```
 
 Accounts, safety and notifications (`auth.py`, `safety.py`, `notifications.py`) and the rate limits (`limits.py`) sit in
@@ -564,7 +564,7 @@ week 11 over 600 students; `python synthetic/evaluate_exchange.py` after generat
 
   The plan is rebuilt the next time it is opened after the learner gets stuck; "Regenerate" rebuilds it at
   any time. **Text the learner has edited is never replaced**; clearing a step's text hands it back to the
-  LLM. Without Ollama running the plan is still built, with empty activity and revision text. The LLM is
+  LLM. With no model available the plan is still built, with empty activity and revision text. The LLM is
   sent skill names, planned hours and whether the learner is stuck, nothing that identifies them.
 
 ### 8. Sessions, reviews and notifications
@@ -624,10 +624,10 @@ credits, so the learner can no longer pay.
   owner. Sessions, with their place and review, go to the two people in them and to admins. Other students
   see a name, a match score with its reasons, and shared free times. The score and reasons are worked out
   from mastery, so they hint at it; the underlying values stay on the server.
-- **AI model:** today the only model runs on this machine (Ollama), so nothing leaves it. A switch to the
-  Gemini API, a global service, is planned. Irrelevant data is never shared through that API: each call
-  sends only what the request needs, and never names, mobile numbers, emails, ID numbers or text typed by
-  users.
+- **AI model:** quiz questions and study plan text come from a model on this machine (Ollama). If it fails,
+  Groq is used, then Gemini. Both are global services, so then skill names, goal names and study figures leave
+  the machine. Each call sends only what the request needs, never names, mobile numbers, emails, ID numbers
+  or text typed by users.
 - **Admin page:** reports, unsettled sessions, users, skills and question review. There is no way to suspend
   an account yet.
 
@@ -736,7 +736,7 @@ backend/
   api.py             profile, skills, skill tree
   quizzes.py         question review and placement / pre / post / practice quizzes
   plans.py           study plans: building, editing, regeneration when stuck
-  generator.py       the LLM calls (local Ollama): quiz questions and study plan text
+  generator.py       the LLM calls (Ollama, Groq, Gemini): quiz questions and study plan text
   demo.py            demo accounts for DEMO.md (seed-demo)
   test_*.py          API tests
 frontend/

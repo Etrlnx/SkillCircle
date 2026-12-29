@@ -49,7 +49,7 @@ one-hour slots needs the same, or `python tools/convert_slots.py instance/demo.d
 | 6 | chitra | **Sessions**: **Confirm** "It took place". "Credits you can spend" is now 4.25 for Chitra and 2 for Asha | Two-sided confirmation and the credit rules (3 − 1; 3 + 1 × 1.25) |
 | 7 | terminal | In a second terminal (activate `.venv`): `$env:DATABASE_URL = "sqlite:///demo.db"; flask --app backend form-cycles` prints `1 cycles proposed` | Weekly cycle batch |
 | 8 | chitra, dev, esha | **Matches** → Swaps: each **Accept**. Chitra teaches Esha Git, Esha teaches Dev Linear Algebra, Dev teaches Chitra Statistics | 3-person exchange |
-| 9 | asha | **Study plan**: goal Machine Learning, 6 hours a week, a date some months away | Prerequisite-ordered plan with hours, dates and a peer per step. Without Ollama running the activity text is empty and the page says so |
+| 9 | asha | **Study plan**: goal Machine Learning, 6 hours a week, a date some months away | Prerequisite-ordered plan with hours, dates and a peer per step. With no model available the activity text is empty and the page says so |
 | 10 | asha, then admin | Asha: on **Matches**, **Report** Chitra, **Send report**. Admin: **Admin** → the report → **Mark resolved**; unsettled sessions and question review are on the same page | Trust and safety |
 
 Also worth a click: the light/dark switch, **Notifications** (requests and cycle invitations) and the language
