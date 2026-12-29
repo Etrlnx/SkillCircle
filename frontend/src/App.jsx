@@ -14,7 +14,7 @@ import Review from './pages/Review.jsx'
 import Sessions from './pages/Sessions.jsx'
 import SkillTree from './pages/SkillTree.jsx'
 import StudyPlan from './pages/StudyPlan.jsx'
-import Sidebar from './Sidebar.jsx'
+import Sidebar, { LINKS } from './Sidebar.jsx'
 
 const AuthContext = createContext(null)
 export const useAuth = () => useContext(AuthContext)
@@ -65,6 +65,31 @@ function Header() {
   )
 }
 
+// Company-style footer: a few of the navigation panel's places, then who owns the site.
+function Footer() {
+  const t = useT()
+  const { user } = useAuth()
+  const { key } = useLocation()
+  // anyone who offers or has taught a skill gets Sessions, everyone else gets Matches
+  const [teacher, setTeacher] = useState(false)
+  useEffect(() => {
+    if (user) api('/dashboard').then((me) => setTeacher(me.teacher)).catch(() => {})
+  }, [user?.id, key])
+  const shown = ['/skills', teacher ? '/sessions' : '/matches', '/profile']
+  const links = user
+    ? LINKS.filter(([to]) => shown.includes(to))
+    : [['/', 'Home'], ['/signup', 'Sign up'], ['/login', 'Log in']]
+  return (
+    <footer className="footer">
+      <Link className="brand" to="/">SkillCircle</Link>
+      <nav aria-label={t('Footer')}>
+        {links.map(([to, name]) => <Link key={to} to={to}>{t(name)}</Link>)}
+      </nav>
+      <p className="copyright">© {new Date().getFullYear()} SkillCircle. {t('All rights reserved.')}</p>
+    </footer>
+  )
+}
+
 export default function App() {
   const [user, setUser] = useState(undefined) // undefined = still checking, null = logged out
   const location = useLocation()
@@ -100,9 +125,9 @@ export default function App() {
   return (
     <AuthContext.Provider value={{ user, setUser }}>
       <LangContext.Provider value={lang}>
-      {user
-        ? <Sidebar lang={lang} onLang={pickLang} unread={unread}><ThemeToggle /></Sidebar>
-        : <Header />}
+      {user ? <ThemeToggle /> : <Header />}
+      <div className="shell">
+      {user && <Sidebar lang={lang} onLang={pickLang} unread={unread} />}
       <main className="page">
         <Routes>
           <Route path="/" element={user ? <Navigate to="/skills" replace /> : <Home />} />
@@ -121,6 +146,8 @@ export default function App() {
           <Route path="*" element={<Navigate to={user ? '/skills' : '/'} replace />} />
         </Routes>
       </main>
+      </div>
+      <Footer />
       </LangContext.Provider>
     </AuthContext.Provider>
   )

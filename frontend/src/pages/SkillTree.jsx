@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { api } from '../api.js'
 import { useT } from '../i18n.js'
@@ -41,6 +42,37 @@ export default function SkillTree() {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [selected, setSelected] = useState(null)
+  const [zoom, setZoom] = useState(1)
+  const boxRef = useRef(null)
+
+  // Scales the tree only, keeping the point (x, y) of its box (default: the middle) where it is.
+  function zoomBy(factor, x, y) {
+    const box = boxRef.current
+    x ??= box.clientWidth / 2
+    y ??= box.clientHeight / 2
+    const { scrollLeft, scrollTop } = box
+    const from = Number(box.dataset.zoom)
+    const to = Math.min(2.5, Math.max(0.4, from * factor))
+    flushSync(() => setZoom(to))
+    box.scrollLeft = ((scrollLeft + x) * to) / from - x
+    box.scrollTop = ((scrollTop + y) * to) / from - y
+  }
+
+  // A trackpad pinch arrives as a wheel event with ctrlKey, the same as Ctrl + mouse wheel. It has to
+  // be a non-passive listener, or the browser zooms the whole page instead.
+  useEffect(() => {
+    const box = boxRef.current
+    if (!box) return
+    const onWheel = (e) => {
+      if (!e.ctrlKey && !e.metaKey) return // plain scrolling still pans
+      e.preventDefault()
+      const edge = box.getBoundingClientRect()
+      const delta = Math.max(-25, Math.min(25, e.deltaY)) // one mouse notch is ~100, a pinch step a few
+      zoomBy(Math.exp(-delta / 100), e.clientX - edge.left, e.clientY - edge.top)
+    }
+    box.addEventListener('wheel', onWheel, { passive: false })
+    return () => box.removeEventListener('wheel', onWheel)
+  }, [data])
 
   useEffect(() => {
     api('/skill-tree').then((d) => {
@@ -66,6 +98,7 @@ export default function SkillTree() {
         <p className="muted">
           {t('Prerequisites are on the left. Click a skill to see what you need first.')}
           {noMastery && ` ${t('Mastery comes from quizzes: pick a skill and take its placement quiz.')}`}
+          {` ${t('Pinch or Ctrl + scroll over the tree to zoom. Click the tree to move around with the arrow keys.')}`}
         </p>
         <div className="legend">
           <span><span className="swatch mastered" /> {t('Mastered ({percent}+)', { percent: pct(data.mastered_threshold) })}</span>
@@ -73,8 +106,14 @@ export default function SkillTree() {
           <span><span className="swatch none" /> {t('Not started')}</span>
           <span><span className="swatch goal" /> {t('Your goal')}</span>
         </div>
-        <div className="tree-scroll">
-          <svg width={width} height={height} role="group" aria-label={t('Skill tree')}>
+        <div className="zoom">
+          <button type="button" className="secondary" onClick={() => zoomBy(1 / 1.2)} aria-label={t('Zoom out')} title={t('Zoom out')}>−</button>
+          <button type="button" className="secondary" onClick={() => zoomBy(1 / zoom)} title={t('Reset zoom')}>{pct(zoom)}</button>
+          <button type="button" className="secondary" onClick={() => zoomBy(1.2)} aria-label={t('Zoom in')} title={t('Zoom in')}>+</button>
+        </div>
+        {/* the box keeps its full-size height, so zooming never moves the rest of the page */}
+        <div className="tree-scroll" tabIndex={0} role="region" aria-label={t('Skill tree')} ref={boxRef} data-zoom={zoom} style={{ height: height + 18 }}>
+          <svg width={width * zoom} height={height * zoom} viewBox={`0 0 ${width} ${height}`} role="group" aria-label={t('Skill tree')}>
             {data.nodes.flatMap((n) => n.prereqs.map((p) => {
               const a = pos[p], b = pos[n.id]
               const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2, mid = (x1 + x2) / 2
