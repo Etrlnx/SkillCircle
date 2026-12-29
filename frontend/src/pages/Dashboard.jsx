@@ -65,6 +65,9 @@ export default function Dashboard() {
             </li>
           ))}
         </ul>
+        {data.skills.length > 0 && (
+          <div className="actions end"><Link className="btn" to="/skills">{t('See skill tree')}</Link></div>
+        )}
       </section>
 
       {me.teacher && (

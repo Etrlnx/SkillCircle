@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { api } from './api.js'
 import { useAuth } from './App.jsx'
@@ -18,7 +18,7 @@ const ICONS = {
   panel: 'M3 4h18v16H3zM9 4v16',
 }
 
-const LINKS = [
+export const LINKS = [
   ['/dashboard', 'Dashboard', 'dashboard'],
   ['/skills', 'Skill tree', 'skills'],
   ['/matches', 'Matches', 'matches'],
@@ -49,6 +49,21 @@ export default function Sidebar({ lang, onLang, unread }) {
     localStorage.sidebar = open ? 'closed' : 'open'
     setOpen(!open)
   }
+  // the panel stops at the footer's top edge: it gets shorter as the footer scrolls in
+  const ref = useRef(null)
+  useEffect(() => {
+    const footer = document.querySelector('.footer')
+    const fit = () => { ref.current.style.maxHeight = `${Math.max(0, Math.min(innerHeight, footer.getBoundingClientRect().top))}px` }
+    const resized = new ResizeObserver(fit)
+    resized.observe(document.body)
+    addEventListener('scroll', fit, { passive: true })
+    addEventListener('resize', fit)
+    return () => {
+      resized.disconnect()
+      removeEventListener('scroll', fit)
+      removeEventListener('resize', fit)
+    }
+  }, [])
   async function logout() {
     await api('/auth/logout', { method: 'POST' })
     setUser(null)
@@ -57,7 +72,7 @@ export default function Sidebar({ lang, onLang, unread }) {
   const links = user.role === 'admin' ? [...LINKS, ['/admin', 'Admin', 'admin']] : LINKS
   const label = t(open ? 'Shrink sidebar' : 'Expand sidebar')
   return (
-    <header className={open ? 'sidebar' : 'sidebar collapsed'}>
+    <header ref={ref} className={open ? 'sidebar' : 'sidebar collapsed'}>
       <div className="sidebar-top">
         {open && <Link className="brand" to="/">SkillCircle</Link>}
         <button type="button" className="side-item" onClick={toggle} aria-expanded={open} aria-label={label} title={label}>
