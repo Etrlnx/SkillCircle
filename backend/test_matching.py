@@ -131,6 +131,26 @@ def test_requests_both_ways_make_a_swap_that_moves_no_credits(app):
     assert r.status_code == 409 and "credits" in r.json["error"]
 
 
+def test_cancelling_a_request_cancels_its_upcoming_sessions_and_the_swaps_free_ones(app):
+    asha, a = person(app, "asha", slots=MORNINGS, teaches=["sql"], wants=["pandas"])
+    ben, b = person(app, "ben", slots=MORNINGS, teaches=["pandas"], wants=["sql"])
+    first = accept(asha, ben, b, "pandas")
+    paid = book(asha, b).json["id"]                                 # booked before the swap
+    accept(ben, asha, a, "sql")
+    free = book(asha, b).json["id"]
+    back = ben.post("/api/sessions", json=dict(teacher_id=a, skill="sql", hours=1.0,
+                                               starts_at="2099-01-01T10:00:00")).json["id"]
+    under_way = book(asha, b).json["id"]
+    start(app, under_way)
+
+    assert asha.post(f"/api/match-requests/{first['id']}/cancel").status_code == 200
+    status = {s["id"]: s["status"] for s in asha.get("/api/sessions").json}
+    assert [status[i] for i in (paid, free, back, under_way)] == ["cancelled"] * 3 + ["scheduled"]
+    assert asha.get("/api/credits").json["committed"] == 0          # the paid one's credit is freed
+    told = [n["kind"] for n in ben.get("/api/notifications").json["items"]]
+    assert told.count("session_off") == 3 and told.count("cycle_ended") == 1
+
+
 def test_swap_sessions_are_paid_once_one_side_is_four_hours_ahead(app):
     asha, a = person(app, "asha", slots=MORNINGS, teaches=["sql"], wants=["pandas"])
     ben, b = person(app, "ben", slots=MORNINGS, teaches=["pandas"], wants=["sql"])

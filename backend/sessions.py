@@ -19,7 +19,7 @@ from .ledger import balance, has_quizzes, is_settled, paid_sessions, settle
 from .models import (Availability, CreditEntry, ExchangeCycle, ExchangeCycleMember, LearningSession, MatchRequest,
                      Quiz, QuizAttempt, Review, SessionExam, SessionMastery, SharedStreak, Skill, SkillOffered, db,
                      locked, utc_now)
-from .notifications import notify_session
+from .notifications import notify, notify_session
 from .safety import blocked, name_of
 
 bp = Blueprint("sessions", __name__, url_prefix="/api")
@@ -125,6 +125,29 @@ def committed_credits(user_id):
                                                  LearningSession.status != "cancelled",
                                                  LearningSession.cycle_id.is_(None))  # swaps cost nothing
     return sum(s.hours * SPEND_PER_HOUR for s in open_sessions if not is_settled(s.id))
+
+
+def cancel_upcoming(by, *where):
+    """Call off the matching sessions that haven't started, and tell everyone in them but `by`, without a
+    reason. Reserved credits are freed. The caller commits."""
+    for s in LearningSession.query.filter(LearningSession.status == "scheduled",
+                                          LearningSession.starts_at > utc_now(), *where):
+        s.status = "cancelled"
+        for user_id in {s.learner_id, s.teacher_id} - {by}:
+            notify_session(user_id, "session_off", s)
+
+
+def end_cycle(cycle, by):
+    """Dissolve a swap or cycle: its upcoming free sessions go too, and the members other than `by` are
+    told. Sessions paid with credits are not the cycle's, so they stay. The caller commits."""
+    cycle.status = "dissolved"
+    cancel_upcoming(by, LearningSession.cycle_id == cycle.id)
+    members = [m.user_id for m in ExchangeCycleMember.query.filter_by(cycle_id=cycle.id)]
+    for user_id in set(members) - {by}:
+        # the notification names another member: `by`, unless a block stands between the two
+        others = sorted((m for m in members if m != user_id and not blocked(user_id, m)), key=lambda m: m != by)
+        if others:
+            notify(user_id, "cycle_ended", others[0])
 
 
 def slots_of(user_id):

@@ -91,11 +91,52 @@ def test_leaving_dissolves_the_cycle_and_it_is_not_proposed_again(app):
     assert cat.post(f"/api/cycles/{cycle_id}/leave").json["status"] == "dissolved"
     assert ann.get("/api/cycles").json == []
     assert bob.post(f"/api/cycles/{cycle_id}/leave").status_code == 409
-    assert booked["swap"] is True and ann.get("/api/sessions").json[0]["swap"] is True  # stays free
+    assert booked["swap"] is True and status(ann, booked["id"]) == "cancelled"  # the free session goes too
     assert book(ann, b).status_code == 409                           # one-way again: ask first
     agree(app, a, b)
     assert book(ann, b).json["swap"] is False                        # paid with credits
     assert run(app) == 0
+
+
+def status(client, session_id):
+    return next(s["status"] for s in client.get("/api/sessions").json if s["id"] == session_id)
+
+
+def news(client):
+    """(kind, from) of the notifications about something ending."""
+    return sorted((n["kind"], n["name"]) for n in client.get("/api/notifications").json["items"]
+                  if n["kind"] in ("cycle_ended", "session_off"))
+
+
+def from_cat(cat, teacher_id):
+    r = cat.post("/api/sessions", json=dict(teacher_id=teacher_id, skill="sql", hours=1.0,
+                                            starts_at="2099-02-01T10:00:00"))
+    return r.json["id"]
+
+
+def test_leaving_cancels_every_upcoming_free_session_and_tells_the_others(app):
+    ((ann, a), (bob, b), (cat, c)), cycle_id = active_ring(app)
+    taken = book(ann, b).json["id"]
+    start(app, taken)                                                 # already under way: stays
+    between_others = book(ann, b).json["id"]                          # cat is in neither role
+    paid = book(ann, b, hours=3.0).json                               # past the gap limit: paid in credits
+    free = from_cat(cat, a)
+    cat.post(f"/api/cycles/{cycle_id}/leave")
+    assert [status(ann, i) for i in (taken, between_others, free)] == ["scheduled", "cancelled", "cancelled"]
+    assert paid["swap"] is False and status(ann, paid["id"]) == "scheduled"   # not the cycle's: stays
+    assert news(ann) == [("cycle_ended", "cat"), ("session_off", "bob"), ("session_off", "cat")]
+    assert news(bob) == [("cycle_ended", "cat"), ("session_off", "ann")]
+    assert news(cat) == []                                            # they did it themselves
+
+
+def test_a_block_cancels_the_third_members_free_sessions_without_saying_why(app):
+    ((ann, a), (bob, b), (cat, c)), _ = active_ring(app)
+    with_bob = book(ann, b).json["id"]                                # ann and the blocked one's partner
+    free = from_cat(cat, a)
+    assert cat.post("/api/blocks", json=dict(user_id=a)).status_code == 201
+    assert status(ann, with_bob) == "cancelled" and status(ann, free) == "cancelled"
+    assert news(ann) == [("cycle_ended", "bob"), ("session_off", "bob")]   # nothing passes the block
+    assert news(bob) == [("cycle_ended", "cat"), ("session_off", "ann")]
 
 
 def test_a_proposal_expires_after_48_hours(app):

@@ -16,7 +16,7 @@ from .matching import ranked_teachers, still_matches
 from .models import ExchangeCycle, ExchangeCycleMember, LearningGoal, db, locked, utc_now
 from .notifications import notify
 from .safety import name_of
-from .sessions import booking_block, slots_of
+from .sessions import booking_block, end_cycle, slots_of
 
 bp = Blueprint("exchange", __name__, url_prefix="/api")
 
@@ -115,7 +115,7 @@ def list_cycles():
 @login_required
 def answer_cycle(cycle_id, action):
     """Accept a proposal, or leave: declining and dropping out both dissolve the whole cycle. The others
-    are back to one-way matches paid with credits; sessions already booked stay free."""
+    are back to one-way matches paid with credits, and the free sessions still to come are cancelled."""
     expire_proposals()
     db.session.commit()
     cycle = locked(ExchangeCycle, cycle_id)  # one answer at a time
@@ -126,11 +126,11 @@ def answer_cycle(cycle_id, action):
     if cycle.status not in OPEN:
         abort(409, "this swap has ended")
     if action == "leave":
-        cycle.status = "dissolved"
+        end_cycle(cycle, g.user.id)
     elif cycle.status != "proposed" or mine.accepted:
         abort(409, "you have already accepted")
     elif not all(still_matches(m.user_id, m.teaches_user_id, m.skill_id) for m in members):
-        cycle.status = "dissolved"
+        end_cycle(cycle, g.user.id)
         db.session.commit()
         abort(409, "this is no longer a match")
     else:

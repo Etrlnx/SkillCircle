@@ -456,7 +456,9 @@ offered as reasons once there is history, and teaching score only if learners im
 **Match types:** one-way (paid with credits) and mutual (both teach; credit-neutral). Two accepted
 requests running both ways form a **swap**: sessions booked while it lasts need no credits and move
 none (no-show penalties still apply), and they still count for hours and teaching scores. Either person
-can end it by cancelling a request; sessions already booked stay free.
+can end it by cancelling a request. When a swap or cycle ends, its free sessions that haven't started are
+cancelled and everyone affected is told, without a reason. Sessions already under way or over stay as they
+were.
 
 A swap session is free only while the learner stays at most **4 hours ahead**: hours received from that
 teacher, minus hours the learner has taught in the cycles where that teacher teaches them (back to the
@@ -508,8 +510,8 @@ already in a cycle; members see proposals on the Matches page.
    expired or ended cycle is not proposed again.
 4. **Scheduling**: each pair schedules separately (A→B, B→C, C→A). The three never need a common slot,
    only each teaching pair does.
-5. **Dropout**: if one member drops out, the cycle dissolves and the others fall back to one-way
-   matches paid with credits.
+5. **Dropout**: if one member drops out, the cycle dissolves, its upcoming free sessions are cancelled,
+   and the others are told and fall back to one-way matches paid with credits.
 
 **Known MVP issues**, fixed by ILP in v2: greedy can lock in one high-scoring cycle that blocks two
 cycles worth more together; selection ignores fairness (who has waited longest, credit balance);
@@ -560,9 +562,9 @@ week 11 over 600 students; `python synthetic/evaluate_exchange.py` after generat
 | Time zone | One campus: free slots have no time zone and are read in the zone the booking was made in |
 | Clashes | Neither person may already have a session in those hours |
 | How | Online (meeting link optional) or in person (place required) |
-| Cancelling | Either person, before it starts; reserved credits are freed |
+| Cancelling | Either person, before it starts; reserved credits are freed. Cancelling an accepted request also cancels that learner's upcoming sessions with that teacher in that skill. Late cancellations do not affect reliability |
 | Review | With "it took place" the learner gives a 1–5 rating and an optional comment. It sets the multiplier in section 3, so it travels with the confirmation (the API treats no rating as 3). The teacher sees it once the credits settle |
-| Notifications | In the app only: requests and their answers, cycle invitations, bookings, cancellations, "now confirm", a reminder within 24 hours of a session and one to confirm a finished session. There is no email and no scheduler: reminders are written when notifications are next read |
+| Notifications | In the app only: requests and their answers, cycle invitations, bookings, cancellations, ended swaps and cycles, "now confirm", a reminder within 24 hours of a session and one to confirm a finished session. There is no email and no scheduler: reminders are written when notifications are next read |
 
 A session with a missing quiz never settles (module 3), so the learner's credits stay reserved until an
 admin cancels it from the admin page. The same happens if a no-show penalty has eaten into the reserved
@@ -590,7 +592,7 @@ credits, so the learner can no longer pay.
   cycle partner). Admins read and resolve reports; the person reported is not told.
 - **Block:** works both ways and holds on every way of pairing two people: matching, requests, cycles,
   booking and study plan peers. It cancels their open requests and upcoming sessions, dissolves cycles they
-  share, stops notifications between them and hides review comments from the person the block is against.
+  share (with their upcoming free sessions, a third member's too), stops notifications between them and hides review comments from the person the block is against.
   Lifting it does not bring back what ended.
 - **No-show penalties** (section 3).
 - **Rate limits** ([backend/limits.py](backend/limits.py)), answered with "try again later":

@@ -460,6 +460,14 @@ const STRINGS = {
     'अदला-बदली प्रस्तावित: आप {name} को {skill} सिखाएँगे। 48 घंटे के अंदर जवाब दें।',
     'பரிமாற்ற முன்மொழிவு: நீங்கள் {name} அவர்களுக்கு {skill} கற்பிப்பீர்கள். 48 மணி நேரத்துக்குள் பதிலளிக்கவும்.',
   ],
+  'Your swap with {name} has ended': [
+    '{name} के साथ आपकी अदला-बदली समाप्त हो गई है',
+    '{name} உடனான உங்கள் பரிமாற்றம் முடிந்துவிட்டது',
+  ],
+  'Your {skill} session with {name} of {time} was cancelled': [
+    '{name} के साथ {time} का आपका {skill} सत्र रद्द हो गया',
+    '{name} உடனான {time} {skill} அமர்வு ரத்து செய்யப்பட்டது',
+  ],
   '{name} booked a {skill} session with you: {time}': [
     '{name} ने आपके साथ {skill} का सत्र बुक किया: {time}',
     '{name} உங்களுடன் {skill} அமர்வைப் பதிவு செய்தார்: {time}',

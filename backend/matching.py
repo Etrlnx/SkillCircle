@@ -16,7 +16,8 @@ from .models import (ExchangeCycle, ExchangeCycleMember, LearningGoal, LearningS
                      SkillOffered, UserLanguage, db, locked, now)
 from .notifications import notify
 from .safety import blocked, name_of
-from .sessions import OUTCOMES, active_swap, booking_block, confirmed_sessions, shown_streak, slots_of, teaching_record
+from .sessions import (OUTCOMES, active_swap, booking_block, cancel_upcoming, confirmed_sessions, end_cycle, shown_streak,
+                       slots_of, teaching_record)
 
 bp = Blueprint("matching", __name__, url_prefix="/api")
 
@@ -125,9 +126,9 @@ def form_swap(r):
 
 
 def dissolve_swaps(r):
-    """End the swaps a cancelled request belonged to. Sessions already booked under them stay free."""
+    """End the swaps a cancelled request belonged to, with the free sessions still to come under them."""
     while cycle_id := active_swap(r.teacher_id, r.learner_id, r.skill_id):
-        db.session.get(ExchangeCycle, cycle_id).status = "dissolved"
+        end_cycle(db.session.get(ExchangeCycle, cycle_id), g.user.id)
 
 
 def swap_state(r):
@@ -197,6 +198,8 @@ def answer_request(request_id, action):
         form_swap(r)
     elif was_accepted:
         dissolve_swaps(r)
+        cancel_upcoming(uid, LearningSession.learner_id == r.learner_id,
+                        LearningSession.teacher_id == r.teacher_id, LearningSession.skill_id == r.skill_id)
     notify(r.teacher_id if uid == r.learner_id else r.learner_id, f"request_{r.status}", uid, skill=r.skill_id)
     db.session.commit()
     return jsonify(request_json(r))
