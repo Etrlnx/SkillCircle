@@ -1,15 +1,24 @@
-"""The LLM calls, to a local Ollama server: quiz questions (M4, README "Assessment") and study plan text (M9, "AI tools").
+"""The LLM calls: quiz questions (M4, README "Assessment") and study plan text (M9, "AI tools").
 
 Generated questions are only drafts: an admin approves them into the bank before any quiz uses them.
 Study plan text is advice the learner can edit; the plan itself is built without it (core/plan.py).
-Needs Ollama running on this machine with MODEL pulled. No key, and nothing leaves the machine.
+Each call tries Ollama on this machine, then Groq if Ollama fails, then Gemini if Groq fails too.
+A cloud model is used only if GEMINI_API_KEY or GROQ_API_KEY is set. What is sent to them is the prompt built
+here: catalogue skill and goal names and study figures, never names, contact details or text typed by users.
 """
 import json
+import logging
+import os
 import urllib.request
 
 URL = "http://127.0.0.1:11434/api/chat"
 MODEL = "qwen3.5:9b"
 TIMEOUT = 300  # seconds; the first call also loads the model
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+GROQ_MODEL = "openai/gpt-oss-120b"
+GROQ_TIMEOUT = 60  # seconds
+GEMINI_TIMEOUT = 180  # seconds; it is the last resort, and its free tier has taken about two minutes
 DIFFICULTIES = ("easy", "medium", "hard")
 MIN_OPTIONS, MAX_OPTIONS = 2, 6
 
@@ -72,26 +81,66 @@ def clean_question(data):
     return dict(prompt=prompt.strip(), options=options, answer_index=answer, explanation=explanation.strip())
 
 
-def _post(body):
-    """Ollama's reply to a chat request."""
-    request = urllib.request.Request(URL, json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+def _post(body, url=URL, headers=None, timeout=TIMEOUT):
+    """The JSON reply to a JSON request, by default a chat request to Ollama."""
+    headers = {"Content-Type": "application/json", "User-Agent": "skillcircle",  # Groq blocks urllib's own agent
+               **(headers or {})}
+    request = urllib.request.Request(url, json.dumps(body).encode(), headers)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.load(response)
 
 
-def _ask(prompt, schema, client):
-    """The model's answer to the prompt as JSON matching the schema. Raises GenerationError."""
+def _complete(reason, done):
+    if reason != done:
+        raise GenerationError(f"the model stopped early ({reason})")
+
+
+def _gemini(prompt, schema, key):
+    """Gemini's reply text."""
+    body = dict(contents=[dict(parts=[dict(text=prompt)])], generationConfig=dict(
+        responseFormat=dict(text=dict(mimeType="APPLICATION_JSON", schema=schema)),
+        thinkingConfig=dict(thinkingLevel="LOW")))
+    candidate = _post(body, GEMINI_URL, {"x-goog-api-key": key}, GEMINI_TIMEOUT)["candidates"][0]
+    _complete(candidate["finishReason"], "STOP")
+    return "".join(p.get("text", "") for p in candidate["content"]["parts"] if not p.get("thought"))
+
+
+def _groq(prompt, schema, key):
+    """Groq's reply text."""
+    body = dict(model=GROQ_MODEL, messages=[{"role": "user", "content": prompt}], reasoning_effort="low",
+                response_format=dict(type="json_schema",
+                                     json_schema=dict(name="reply", strict=True, schema=schema)))
+    choice = _post(body, GROQ_URL, {"Authorization": f"Bearer {key}"}, GROQ_TIMEOUT)["choices"][0]
+    _complete(choice["finish_reason"], "stop")
+    return choice["message"]["content"]
+
+
+def _ollama(prompt, schema, client):
+    """The local model's reply text."""
     body = dict(model=MODEL, messages=[{"role": "user", "content": prompt}], format=schema, stream=False,
                 think=False, options={"num_ctx": 8192})  # the default window is too small for a long reply
-    try:
-        response = (client or _post)(body)
-        if response["done_reason"] != "stop":
-            raise GenerationError(f"the model stopped early ({response['done_reason']}): try again")
-        return json.loads(response["message"]["content"])
-    except GenerationError:
-        raise
-    except Exception as e:  # server not running, model not pulled, timeout or a malformed reply
-        raise GenerationError(f"generation failed ({type(e).__name__}: {e}): is Ollama running with {MODEL}?") from e
+    response = (client or _post)(body)
+    _complete(response["done_reason"], "stop")
+    return response["message"]["content"]
+
+
+def _ask(prompt, schema, client):
+    """The first model's answer to the prompt as JSON matching the schema. Raises GenerationError.
+
+    `client` stands in for Ollama, and no cloud model is called.
+    """
+    models = [(f"Ollama ({MODEL})", _ollama, client)]
+    models += [(name, call, key) for name, call, variable in
+               (("Groq", _groq, "GROQ_API_KEY"), ("Gemini", _gemini, "GEMINI_API_KEY"))
+               if not client and (key := os.environ.get(variable))]
+    failures = []
+    for name, call, extra in models:
+        try:
+            return json.loads(call(prompt, schema, extra))
+        except Exception as e:  # no network, rate limit, server not running, timeout or a malformed reply
+            failures.append(f"{name}: {type(e).__name__}: {e}")
+            logging.getLogger(__name__).warning("%s", failures[-1])
+    raise GenerationError("generation failed, try again. " + "; ".join(failures))
 
 
 def generate_questions(skill_name, difficulty, count, client=None, conceptual=True):

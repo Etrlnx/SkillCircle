@@ -58,10 +58,19 @@ Environment variables: `SECRET_KEY` (set it outside development, or logins reset
 `SESSION_COOKIE_SECURE` (`1` on a public server).
 
 The quiz generator and the study plan's activity text call a local model through
-[Ollama](https://ollama.com): keep it running and fetch the model once with `ollama pull qwen3.5:9b`
-(the name is `MODEL` in `backend/generator.py`). No API key is needed. Everything else works
-without them, study plans included (their text is left empty). Tests must never call the API: pass a fake
-client or replace the generator function, as `backend/test_plans.py` does.
+[Ollama](https://ollama.com), then Groq if that fails, then Gemini. Put the keys for the last two in a
+`.env` file in the project root, which git ignores. Never commit a key.
+
+```
+GEMINI_API_KEY=your-key
+GROQ_API_KEY=your-key
+```
+
+`flask` commands and `start.ps1` read that file; `waitress-serve` does not (see Deploying). A model without
+a key is skipped. For Ollama, keep it running and fetch the model once with `ollama pull qwen3.5:9b` (the
+name is `MODEL` in `backend/generator.py`). Everything else works without any of them, study plans included
+(their text is left empty). Tests must never call an API: pass a fake client or replace the generator
+function, as `backend/test_plans.py` does.
 
 ## Deploying
 
@@ -79,6 +88,9 @@ The machine must be on and awake, or the site is down.
 ```powershell
 [Environment]::SetEnvironmentVariable("SECRET_KEY", (python -c "import secrets; print(secrets.token_hex(32))"), "User")
 ```
+
+   To use Groq and Gemini on the site, set `GROQ_API_KEY` and `GEMINI_API_KEY` the same way, since
+   `waitress-serve` does not read `.env`.
 
 5. With the virtual environment active, start the server. Never expose `flask run`, and never use
    `--debug`: its debugger runs any code a visitor types.
