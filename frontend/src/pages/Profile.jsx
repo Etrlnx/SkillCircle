@@ -158,6 +158,48 @@ function Blocked() {
   )
 }
 
+// Deleting the account for good. The password is asked again, as the page may have been left open.
+function DeleteAccount() {
+  const t = useT()
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function remove(e) {
+    e.preventDefault()
+    if (!window.confirm(t('Delete your account for good? This can’t be undone.'))) return
+    setError('')
+    setBusy(true)
+    try {
+      await api('/auth/delete', { method: 'POST', body: { password } })
+      location.assign('/') // a full load, as for logging out
+    } catch (err) {
+      setError(err.message)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="card">
+      <h2>{t('Delete account')}</h2>
+      <p>{t('Your profile, quiz results, study plans and notifications are deleted. Requests, swaps and upcoming sessions are cancelled, and any credits you have left are lost.')}</p>
+      <p className="muted">
+        {t('Past sessions stay in the other person’s history as “Deleted user”.')}{' '}
+        <Link to="/privacy">{t('What we store and who sees it')}</Link>
+      </p>
+      <form onSubmit={remove}>
+        <label>
+          {t('Your password')}
+          <input type="password" value={password} required autoComplete="current-password"
+                 onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        {error && <p className="error" role="alert">{t(error)}</p>}
+        <button className="danger" disabled={busy}>{t('Delete my account')}</button>
+      </form>
+    </section>
+  )
+}
+
 export default function Profile() {
   const t = useT()
   const { user, setUser } = useAuth()
@@ -224,6 +266,7 @@ export default function Profile() {
 
   return (
     <>
+    <Verify />
     <form className="card" onSubmit={save}>
       <label>{t('Name')}<input value={form.name} onChange={(e) => set({ name: e.target.value })} required maxLength={100} /></label>
       {form.teacher ? (
@@ -295,8 +338,8 @@ export default function Profile() {
       {status.saved && <p className="ok" role="status">{t('Saved.')}</p>}
       <button>{t('Save profile')}</button>
     </form>
-    <Verify />
     <Blocked />
+    <DeleteAccount />
     </>
   )
 }

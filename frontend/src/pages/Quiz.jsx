@@ -8,6 +8,11 @@ import { Confirm } from './Sessions.jsx'
 
 const TITLES = { placement: 'Placement quiz', teach: 'Teaching test', unified: 'Unified test', practice: 'Practice quiz', pre: 'Pre-session quiz', post: 'Post-session quiz' }
 const MAX_STRIKES = 5
+const KEEP_ALIVE = 5 * 60000
+
+// Answers wait here until the quiz is submitted, so a login that runs out, a reload or a crash doesn't lose them.
+// The server returns the same questions in the same order until then.
+const draftKey = (quiz) => `quiz-${quiz.id}`
 
 // iPhone has no element fullscreen; there, leaving the tab or window is still noticed. Some embedded browsers
 // never answer the request, so the quiz waits a second at most.
@@ -64,6 +69,7 @@ export default function Quiz() {
   const [warning, setWarning] = useState(false)
   const away = useRef(false) // one exit counts once: nothing more until the student returns
   const started = useRef(false)
+  const lastPing = useRef(Date.now())
 
   const closed = strikes >= MAX_STRIKES
   const running = !!quiz && !result && !closed && (quiz.exam ? entered : practiceExam)
@@ -74,7 +80,11 @@ export default function Quiz() {
     const body = kind === 'pre' || kind === 'post' ? { kind, session_id: session }
       : { kind, skill, subtopics: topics?.split(',') }
     api('/quizzes', { method: 'POST', body })
-      .then((q) => { setStrikes(q.strikes); setQuiz(q) })
+      .then((q) => {
+        setStrikes(q.strikes)
+        setAnswers(JSON.parse(localStorage.getItem(draftKey(q)) ?? '{}'))
+        setQuiz(q)
+      })
       .catch((err) => setError(err.message))
   }, [kind, skill, session, topics])
 
@@ -150,11 +160,23 @@ export default function Quiz() {
     setPracticeExam(!practiceExam)
   }
 
+  function pick(i, j) {
+    const next = { ...answers, [i]: j }
+    setAnswers(next)
+    localStorage.setItem(draftKey(quiz), JSON.stringify(next))
+    // answering reaches the server only on submit, so tell it now and then that they are still here
+    if (Date.now() - lastPing.current > KEEP_ALIVE) {
+      lastPing.current = Date.now()
+      api('/auth/me').catch(() => {})
+    }
+  }
+
   function submit(e) {
     e.preventDefault()
     working(async () => {
       const body = { answers: quiz.questions.map((_, i) => answers[i]) }
       setResult(await api(`/quizzes/${quiz.id}/answers`, { method: 'POST', body }))
+      localStorage.removeItem(draftKey(quiz))
     })
   }
 
@@ -223,6 +245,7 @@ export default function Quiz() {
     screen = (
       <form className={running ? 'card exam' : 'card'} onSubmit={submit}>
         <h1>{t(TITLES[kind])}</h1>
+        {!result && <p className="muted">{t('Quiz questions are in English. Your answers are kept on this device until you submit them.')}</p>}
         {quiz.questions.map((q, i) => {
           const review = result?.review?.find((r) => r.id === q.id)
           return (
@@ -232,7 +255,7 @@ export default function Quiz() {
               {q.options.map((option, j) => (
                 <label className="check option" key={j}>
                   <input type="radio" name={`q${q.id}`} required checked={answers[i] === j}
-                         onChange={() => setAnswers({ ...answers, [i]: j })} />
+                         onChange={() => pick(i, j)} />
                   {option}
                   {review?.answer_index === j && <strong className="ok">{t('✓ correct answer')}</strong>}
                 </label>

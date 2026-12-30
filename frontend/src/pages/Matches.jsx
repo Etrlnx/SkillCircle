@@ -151,6 +151,9 @@ export default function Matches() {
           <h2>{skill(goal.skill)}</h2>
           {goal.blocked && <p className="muted">{t(goal.blocked)} <Link to="/plan">{t('Study plan')}</Link></p>}
           {!goal.blocked && goal.teachers.length === 0 && <p className="muted">{t('No matching teacher yet.')}</p>}
+          {goal.teachers.some((x) => x.price) && (
+            <p className="muted">{t('A seat in a group session costs less than a teacher’s one-to-one price.')} <Link to="/sessions">{t('Group sessions')}</Link></p>
+          )}
           <ul className="list">
             {goal.teachers.map((x) => (
               <li key={x.teacher_id} className="row stacked">

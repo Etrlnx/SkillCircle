@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api.js'
+import Calendar from '../Calendar.jsx'
 import { useT } from '../i18n.js'
 
 function Tiles({ items }) {
@@ -51,6 +52,8 @@ export default function Dashboard() {
           ['Upcoming sessions', me.upcoming], ['Credits to spend', data.credits],
         ]} />
       </section>
+
+      <Calendar />
 
       <section className="card">
         <h2>{t('Your skills')}</h2>

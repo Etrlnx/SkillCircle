@@ -14,6 +14,7 @@ const KINDS = {
   session_off: ['Your {skill} session with {name} of {time} was cancelled', '/sessions'],
   booked: ['{name} booked a {skill} session with you: {time}', '/sessions'],
   session_cancelled: ['{name} cancelled the {skill} session of {time}', '/sessions'],
+  location: ['{name} changed the meeting link or place of your {skill} session of {time}', '/sessions'],
   confirm: ['{name} has confirmed the {skill} session of {time}. Now confirm it yourself.', '/sessions'],
   reminder: ['Reminder: your {skill} session with {name} starts {time}', '/sessions'],
   reminder_confirm: ['Say what happened in your {skill} session with {name} of {time}', '/sessions'],

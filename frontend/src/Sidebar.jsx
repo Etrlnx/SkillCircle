@@ -95,12 +95,10 @@ export default function Sidebar({ lang, onLang, unread }) {
       </nav>
       <div className="sidebar-foot">
         <span className="who">{user.name}{user.role === 'admin' && ` (${t('admin')})`}{user.teacher && ` (${t('teacher')})`}</span>
-        {user.languages?.length > 0 && (
-          <select aria-label={t('Language')} value={lang} onChange={(e) => onLang(e.target.value)}>
-            {Object.entries(LANGUAGES).filter(([code]) => user.languages.includes(code))
-              .map(([code, name]) => <option key={code} value={code}>{name}</option>)}
-          </select>
-        )}
+        <select aria-label={t('Language')} value={lang} onChange={(e) => onLang(e.target.value)}>
+          {Object.entries(LANGUAGES).filter(([code]) => !user.languages?.length || user.languages.includes(code))
+            .map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+        </select>
         <button type="button" className="side-item" onClick={logout} title={open ? undefined : t('Log out')}>
           <Icon name="logout" />
           <span className="side-label">{t('Log out')}</span>

@@ -68,6 +68,16 @@ export default function SkillTree() {
   const [selected, setSelected] = useState(null)
   const [zoom, setZoom] = useState(1)
   const boxRef = useRef(null)
+  const detailRef = useRef(null)
+
+  // Where the details sit under the tree (styles.css), picking a skill goes to them.
+  function pick(id) {
+    flushSync(() => setSelected(id))
+    if (matchMedia('(max-width: 900px)').matches) {
+      detailRef.current.focus({ preventScroll: true })
+      detailRef.current.scrollIntoView()
+    }
+  }
 
   // Scales the tree only, keeping the point (x, y) of its box (default: the middle) where it is.
   function zoomBy(factor, x, y) {
@@ -151,8 +161,8 @@ export default function SkillTree() {
                 <g key={n.id} className={classes.filter(Boolean).join(' ')} transform={`translate(${x},${y})`}
                    tabIndex={0} role="button" aria-pressed={n.id === selected}
                    aria-label={t('{name}, mastery {percent}', { name: n.name, percent: pct(n.mastery) })}
-                   onClick={() => setSelected(n.id)}
-                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected(n.id) } }}>
+                   onClick={() => pick(n.id)}
+                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(n.id) } }}>
                   <rect width={W} height={H} rx={6} />
                   <text x={10} y={17}>{n.name}</text>
                   <text x={10} y={32} className="sub">{pct(n.mastery)}{n.offered ? ` · ${t('teaching')}` : ''}</text>
@@ -163,9 +173,12 @@ export default function SkillTree() {
         </div>
       </section>
 
-      <aside className="card detail" aria-live="polite">
+      <aside className="card detail" aria-live="polite" ref={detailRef} tabIndex={-1}>
         {node ? (
           <>
+            <button type="button" className="secondary to-tree" onClick={() => boxRef.current.scrollIntoView({ block: 'center' })}>
+              ↑ {t('Back to the tree')}
+            </button>
             <h2>{node.name}</h2>
             <p className="muted">{node.domain} · {t('difficulty {level}', { level: node.difficulty })}</p>
             <dl>

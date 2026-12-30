@@ -211,6 +211,7 @@ h3 {
 .header nav + .header-login { margin-left: 0; }
 .header .header-join { padding: 0.5rem 1.1rem; }
 .header button.theme-toggle { margin-left: 0; }
+.header .brand + button.theme-toggle { margin-left: auto; } /* no links yet: the email isn't confirmed */
 
 @media (max-width: 900px) {
   .header nav { display: none; }
@@ -513,6 +514,8 @@ button.secondary {
   color: var(--accent);
 }
 
+button.danger { background: light-dark(#b3261e, #a8322a); }
+
 button.link {
   background: none;
   color: var(--accent);
@@ -630,6 +633,41 @@ button.link {
 
 .progress-row > span:last-child { text-align: right; }
 progress { width: 100%; height: 0.9rem; accent-color: var(--accent); }
+
+/* activity calendar: one month, shaded by how much was done each day */
+.calendar [data-level] { background: color-mix(in srgb, var(--accent) var(--shade), var(--card)); }
+.calendar [data-level="0"] { --shade: 5%; }
+.calendar [data-level="1"] { --shade: 22%; }
+.calendar [data-level="2"] { --shade: 38%; }
+.calendar [data-level="3"] { --shade: 56%; }
+
+.calendar-head { display: flex; align-items: center; justify-content: space-between; }
+.calendar-head button { min-width: 2.75rem; }
+.calendar-head button:disabled { cursor: default; }
+.calendar-head, .calendar-grid { max-width: 30rem; }
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.3rem;
+  margin: 0.75rem 0;
+  text-align: center;
+}
+
+.calendar-grid button {
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+
+.calendar-grid button:disabled { opacity: 0.4; cursor: default; }
+.calendar-grid button[aria-current] { border: 2px solid var(--accent); }
+.calendar-grid button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink); }
+.calendar-key { display: flex; align-items: center; gap: 0.3rem; }
+.calendar-key span { width: 1rem; height: 1rem; border: 1px solid var(--line); border-radius: 0.25rem; }
 
 /* skill tree */
 .tree-page {
@@ -1669,10 +1707,46 @@ button.theme-toggle {
 .card .list > li.progress-row { margin: 0; }
 .card .step { margin-bottom: 0.75rem; }
 
-/* on phones the banner's three notes sit beside their numbers, so the page starts sooner */
+/* on phones the banner is only its title and one line, so the page itself starts near the top */
 @media (max-width: 600px) {
-  .page-head ol { gap: 0.6rem; margin-top: 0.9rem; }
-  .page-head li { display: flex; align-items: baseline; gap: 0.6rem; padding-top: 0.45rem; font-size: 0.8rem; }
-  .page-head li::before { flex: none; font-size: 1.2rem; }
-  .page-head .lead { font-size: 0.95rem; }
+  .page-head { padding: 0.9rem 1.1rem; margin-bottom: 0.9rem; border-radius: 20px; }
+  .page-head .eyebrow,
+  .page-head ol { display: none; }
+  .page-head h1,
+  .page-head h1:lang(hi),
+  .page-head h1:lang(ta) { font-size: 1.7rem; margin-bottom: 0.2rem; }
+  .page-head .lead { font-size: 0.9rem; line-height: 1.4; }
 }
+
+/* the way back from a skill's details, where they sit under the tree */
+.to-tree { display: none; margin-bottom: 1rem; }
+
+@media (max-width: 900px) {
+  .to-tree { display: inline-block; }
+  .detail { scroll-margin-top: 4rem; }
+}
+
+/* the visitor header holds a language picker too: on phones the second row is tight */
+@media (max-width: 600px) {
+  .header { column-gap: 0.5rem; }
+  .header-login,
+  .header .header-join,
+  .header select { font-size: 0.85rem; }
+  .header .header-join { padding: 0.4rem 0.7rem; }
+  .header select { padding: 0.4rem 0.3rem; }
+}
+
+.header-login,
+.header-join { flex: none; white-space: nowrap; }
+
+/* Hindi and Tamil section names are longer: they need a wide window */
+@media (max-width: 1500px) {
+  .header nav:is(:lang(hi), :lang(ta)) { display: none; }
+  .header nav:is(:lang(hi), :lang(ta)) + .header-login { margin-left: auto; }
+}
+
+/* Hindi and Tamil letters need more height than the tight headings leave */
+.home h1:lang(hi), .home h1:lang(ta),
+.home h2:lang(hi), .home h2:lang(ta),
+.auth-side h2:lang(hi), .auth-side h2:lang(ta) { line-height: 1.3; }
+.home h1:lang(hi), .home h1:lang(ta) { font-size: clamp(2.6rem, 7vw, 6rem); }

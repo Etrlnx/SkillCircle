@@ -1,12 +1,15 @@
 // Interface translations. The English text is the key; anything missing is shown in English.
 // Only the interface is translated: skill names and quiz questions come from the database.
 import { createContext, useContext } from 'react'
+import { ERRORS, PAGES } from './strings.js'
 
 export const LANGUAGES = { english: 'English', hindi: 'हिन्दी', tamil: 'தமிழ்' }
 export const LOCALES = { english: 'en', hindi: 'hi', tamil: 'ta' }
 
 // English: [Hindi, Tamil]
-const STRINGS = {
+export const STRINGS = {
+  ...ERRORS,
+  ...PAGES,
   // header
   'Skill tree': ['कौशल वृक्ष', 'திறன் மரம்'],
   'Zoom in': ['ज़ूम इन करें', 'பெரிதாக்கு'],
@@ -42,6 +45,57 @@ const STRINGS = {
   'Already have an account?': ['पहले से खाता है?', 'ஏற்கனவே கணக்கு உள்ளதா?'],
   'New here?': ['नए हैं?', 'புதியவரா?'],
   'Create an account': ['खाता बनाएँ', 'கணக்கை உருவாக்கு'],
+  'Forgot your password?': ['पासवर्ड भूल गए?', 'கடவுச்சொல்லை மறந்துவிட்டீர்களா?'],
+  'What we store and who sees it': ['हम क्या सहेजते हैं और उसे कौन देखता है', 'நாங்கள் எதைச் சேமிக்கிறோம், யார் பார்க்கிறார்கள்'],
+
+  // email check and password reset
+  'Confirm your email': ['अपना ईमेल पक्का करें', 'உங்கள் மின்னஞ்சலை உறுதிப்படுத்தவும்'],
+  'Enter the 8-digit code we sent to {email}. It works for 10 minutes.': ['{email} पर भेजा गया 8 अंकों का कोड दर्ज करें। यह 10 मिनट तक चलता है।', '{email}-க்கு அனுப்பிய 8 இலக்கக் குறியீட்டை உள்ளிடவும். இது 10 நிமிடங்கள் செல்லும்.'],
+  'A new code is on its way.': ['नया कोड भेजा जा रहा है।', 'புதிய குறியீடு வந்துகொண்டிருக்கிறது.'],
+  'No email? Check your spam folder.': ['ईमेल नहीं मिला? स्पैम फ़ोल्डर देखें।', 'மின்னஞ்சல் வரவில்லையா? ஸ்பேம் கோப்புறையைப் பார்க்கவும்.'],
+  'Send another code': ['दूसरा कोड भेजें', 'வேறொரு குறியீட்டை அனுப்பு'],
+  'Wrong address? Log out and sign up again.': ['पता गलत है? लॉग आउट करके फिर साइन अप करें।', 'முகவரி தவறா? வெளியேறி மீண்டும் பதிவு செய்யவும்.'],
+  'Password changed': ['पासवर्ड बदल गया', 'கடவுச்சொல் மாற்றப்பட்டது'],
+  'Your new password works now. Everywhere you were logged in, you are logged out.': ['आपका नया पासवर्ड अब काम करता है। आप जहाँ भी लॉग इन थे, वहाँ से लॉग आउट हो गए हैं।', 'உங்கள் புதிய கடவுச்சொல் இப்போது செயல்படும். நீங்கள் உள்நுழைந்திருந்த எல்லா இடங்களிலிருந்தும் வெளியேற்றப்பட்டீர்கள்.'],
+  'Reset your password': ['अपना पासवर्ड रीसेट करें', 'உங்கள் கடவுச்சொல்லை மீட்டமைக்கவும்'],
+  'If that address has an account, a code is on its way. It works for 10 minutes.': ['अगर इस पते पर खाता है, तो कोड भेजा जा रहा है। यह 10 मिनट तक चलता है।', 'அந்த முகவரிக்குக் கணக்கு இருந்தால், குறியீடு வந்துகொண்டிருக்கிறது. இது 10 நிமிடங்கள் செல்லும்.'],
+  'New password': ['नया पासवर्ड', 'புதிய கடவுச்சொல்'],
+  'Change password': ['पासवर्ड बदलें', 'கடவுச்சொல்லை மாற்று'],
+  'I already have a code': ['मेरे पास पहले से कोड है', 'என்னிடம் ஏற்கெனவே குறியீடு உள்ளது'],
+  'Back to log in': ['लॉग इन पर वापस जाएँ', 'உள்நுழைவுக்குத் திரும்பு'],
+  'wrong or expired code: check it, or ask for a new one': ['कोड गलत है या उसका समय खत्म हो गया: जाँचें, या नया माँगें', 'குறியீடு தவறானது அல்லது காலாவதியானது: சரிபார்க்கவும், அல்லது புதியதைக் கேட்கவும்'],
+  'email is not set up on this site: ask an admin for a reset code': ['इस साइट पर ईमेल चालू नहीं है: एडमिन से रीसेट कोड माँगें', 'இந்தத் தளத்தில் மின்னஞ்சல் அமைக்கப்படவில்லை: நிர்வாகியிடம் மீட்டமைப்புக் குறியீட்டைக் கேட்கவும்'],
+  'email is not set up on this site: ask an admin': ['इस साइट पर ईमेल चालू नहीं है: एडमिन से पूछें', 'இந்தத் தளத்தில் மின்னஞ்சல் அமைக்கப்படவில்லை: நிர்வாகியிடம் கேட்கவும்'],
+  'confirm your email address first': ['पहले अपना ईमेल पता पक्का करें', 'முதலில் உங்கள் மின்னஞ்சல் முகவரியை உறுதிப்படுத்தவும்'],
+  'this email address is already confirmed': ['यह ईमेल पता पहले ही पक्का हो चुका है', 'இந்த மின்னஞ்சல் முகவரி ஏற்கெனவே உறுதிப்படுத்தப்பட்டது'],
+
+  // deleting and suspending accounts
+  'Delete account': ['खाता हटाएँ', 'கணக்கை நீக்கு'],
+  'Delete my account': ['मेरा खाता हटाएँ', 'என் கணக்கை நீக்கு'],
+  'Delete your account for good? This can’t be undone.': ['अपना खाता हमेशा के लिए हटाएँ? इसे वापस नहीं लाया जा सकता।', 'உங்கள் கணக்கை நிரந்தரமாக நீக்கவா? இதைத் திரும்பப் பெற முடியாது.'],
+  'Your profile, quiz results, study plans and notifications are deleted. Requests, swaps and upcoming sessions are cancelled, and any credits you have left are lost.': [
+    'आपकी प्रोफ़ाइल, क्विज़ परिणाम, अध्ययन योजनाएँ और सूचनाएँ हटा दी जाती हैं। अनुरोध, अदला-बदली और आने वाले सत्र रद्द हो जाते हैं, और बचे हुए क्रेडिट खत्म हो जाते हैं।',
+    'உங்கள் சுயவிவரம், வினாடி வினா முடிவுகள், படிப்புத் திட்டங்கள், அறிவிப்புகள் நீக்கப்படும். கோரிக்கைகள், பரிமாற்றங்கள், வரவிருக்கும் அமர்வுகள் ரத்தாகும்; மீதமுள்ள கிரெடிட்டுகள் இழக்கப்படும்.',
+  ],
+  'Past sessions stay in the other person’s history as “Deleted user”.': ['पुराने सत्र दूसरे व्यक्ति के इतिहास में “Deleted user” नाम से रहते हैं।', 'முந்தைய அமர்வுகள் மற்றவரின் வரலாற்றில் “Deleted user” என்ற பெயரில் இருக்கும்.'],
+  'Your password': ['आपका पासवर्ड', 'உங்கள் கடவுச்சொல்'],
+  'wrong password': ['पासवर्ड गलत है', 'தவறான கடவுச்சொல்'],
+  'too many failed logins: try again in 15 minutes': ['बहुत बार गलत पासवर्ड: 15 मिनट बाद फिर कोशिश करें', 'பல முறை தவறான கடவுச்சொல்: 15 நிமிடங்களில் மீண்டும் முயலவும்'],
+  'a cash-out is still waiting: delete the account once it is decided': ['एक भुगतान अनुरोध अभी बाकी है: उसके फ़ैसले के बाद खाता हटाएँ', 'ஒரு பணமாக்கல் காத்திருக்கிறது: அது முடிவான பிறகு கணக்கை நீக்கவும்'],
+  'you are the only admin: make someone else an admin first': ['आप अकेले एडमिन हैं: पहले किसी और को एडमिन बनाएँ', 'நீங்கள் மட்டுமே நிர்வாகி: முதலில் வேறொருவரை நிர்வாகியாக்கவும்'],
+  'Suspend': ['निलंबित करें', 'இடைநிறுத்து'],
+  'Suspend {name}': ['{name} को निलंबित करें', '{name}-ஐ இடைநிறுத்து'],
+  'Suspended: {reason}': ['निलंबित: {reason}', 'இடைநிறுத்தப்பட்டது: {reason}'],
+  'Lift': ['निलंबन हटाएँ', 'இடைநிறுத்தத்தை நீக்கு'],
+  'Lift the suspension of {name}': ['{name} का निलंबन हटाएँ', '{name}-இன் இடைநிறுத்தத்தை நீக்கு'],
+  'Reason (they read it when they try to log in)': ['कारण (लॉग इन करने की कोशिश पर उन्हें दिखेगा)', 'காரணம் (உள்நுழைய முயலும்போது அவர்கள் இதைப் படிப்பார்கள்)'],
+  'They are logged out, and their requests, swaps and upcoming sessions are cancelled. Lifting it does not bring those back.': [
+    'वे लॉग आउट हो जाते हैं, और उनके अनुरोध, अदला-बदली और आने वाले सत्र रद्द हो जाते हैं। निलंबन हटाने से ये वापस नहीं आते।',
+    'அவர்கள் வெளியேற்றப்படுவார்கள்; அவர்களின் கோரிக்கைகள், பரிமாற்றங்கள், வரவிருக்கும் அமர்வுகள் ரத்தாகும். இடைநிறுத்தத்தை நீக்கினாலும் அவை திரும்பாது.',
+  ],
+  "an admin can't be suspended": ['एडमिन को निलंबित नहीं किया जा सकता', 'நிர்வாகியை இடைநிறுத்த முடியாது'],
+  'this account is already suspended': ['यह खाता पहले से निलंबित है', 'இந்தக் கணக்கு ஏற்கெனவே இடைநிறுத்தப்பட்டுள்ளது'],
+  'Privacy': ['गोपनीयता', 'தனியுரிமை'],
   'wrong email or password': ['ईमेल या पासवर्ड गलत है', 'தவறான மின்னஞ்சல் அல்லது கடவுச்சொல்'],
   'that email is already registered': ['यह ईमेल पहले से पंजीकृत है', 'இந்த மின்னஞ்சல் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது'],
   'enter a valid email address': ['मान्य ईमेल पता दर्ज करें', 'சரியான மின்னஞ்சல் முகவரியை உள்ளிடவும்'],
@@ -122,6 +176,14 @@ const STRINGS = {
   'Sessions taught': ['सिखाए गए सत्र', 'கற்பித்த அமர்வுகள்'],
   'Hours taught': ['सिखाने के घंटे', 'கற்பித்த மணிநேரம்'],
   'Students': ['विद्यार्थी', 'மாணவர்கள்'],
+  'Activity': ['गतिविधि', 'செயல்பாடு'],
+  'Quizzes taken': ['दिए गए क्विज़', 'எழுதிய வினாடி வினாக்கள்'],
+  'Nothing on this day.': ['इस दिन कुछ नहीं हुआ।', 'இந்த நாளில் எதுவும் இல்லை.'],
+  'Active days this month: {count}': ['इस महीने सक्रिय दिन: {count}', 'இந்த மாதம் செயல்பட்ட நாட்கள்: {count}'],
+  'Previous month': ['पिछला महीना', 'முந்தைய மாதம்'],
+  'Next month': ['अगला महीना', 'அடுத்த மாதம்'],
+  'Less': ['कम', 'குறைவு'],
+  'More': ['ज़्यादा', 'அதிகம்'],
 
   // skill tree
   'Prerequisites are on the left. Click a skill to see what you need first.': [
@@ -829,9 +891,18 @@ const COLUMN = { hindi: 0, tamil: 1 }
 
 export const LangContext = createContext('english')
 
+// A server error arrives with its values filled in ("seats must be ... from 3 to 8"), so it is found by its pattern.
+const PATTERNS = Object.keys(ERRORS).filter((key) => key.includes('{')).map((key) => [key, new RegExp(
+  `^${key.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{(\w+)\}/g, '(?<$1>.+)')}$`)])
+
 /** t('Option {number}', { number: 2 }) in the chosen language. */
 export function useT() {
   const lang = useContext(LangContext)
-  return (text, values = {}) =>
-    (STRINGS[text]?.[COLUMN[lang]] ?? text).replace(/\{(\w+)\}/g, (_, key) => values[key])
+  return (text, values = {}) => {
+    if (lang !== 'english' && !STRINGS[text]) {
+      const [key, pattern] = PATTERNS.find(([, p]) => p.test(text)) ?? []
+      if (key) [text, values] = [key, pattern.exec(text).groups]
+    }
+    return (STRINGS[text]?.[COLUMN[lang]] ?? text).replace(/\{(\w+)\}/g, (_, key) => values[key])
+  }
 }

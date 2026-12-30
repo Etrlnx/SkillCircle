@@ -20,7 +20,7 @@ const IST = 330 * 60000
 const wall = (x) => new Date(x.getTime() + IST)
 
 // the grid's slot a moment falls in (core/matching.py slot_of): 00:00 to 04:00 belongs to the day before
-function slotKey(x) {
+export function slotKey(x) {
   const at = wall(x)
   const day = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(),
     at.getUTCDate() - (at.getUTCHours() < NEXT_DAY_BEFORE ? 1 : 0)))
@@ -28,7 +28,7 @@ function slotKey(x) {
 }
 
 // whether every hour a session runs into is in the shared free slots
-function fits(free, start, hours) {
+export function fits(free, start, hours) {
   const end = start.getTime() + hours * 3600000
   for (let at = wall(start).setUTCMinutes(0, 0, 0) - IST; at < end; at += 3600000) {
     if (!free.has(slotKey(new Date(at)))) return false
@@ -37,14 +37,14 @@ function fits(free, start, hours) {
 }
 
 // whether a session runs into the hours when people may only meet online, 20:00 to 06:00
-function atNight(start, hours) {
+export function atNight(start, hours) {
   const from = wall(start).getUTCHours() + wall(start).getUTCMinutes() / 60
   return from < 6 || from + hours > 20
 }
 
 // Each period in the next two weeks with a shared free time still to come. Yesterday counts too: its evening
 // runs into today.
-function freeTimes(free) {
+export function freeTimes(free) {
   const now = new Date()
   const today = wall(now)
   // the campus clock's h:minute, i days after yesterday
@@ -240,6 +240,50 @@ export function Confirm({ session, learner, other, onDone }) {
   )
 }
 
+// The meeting link or place, which can be added or changed until the session ends: `path` is where it is saved.
+export function MeetingPlace({ location, mode, path, onChange }) {
+  const t = useT()
+  const [text, setText] = useState(location)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const online = mode === 'online'
+  useEffect(() => setText(location), [location])
+
+  async function save(e) {
+    e.preventDefault()
+    setError('')
+    setBusy(true)
+    try {
+      onChange(await api(path, { method: 'PUT', body: { location: text } }))
+      e.target.closest('details').open = false
+    } catch (err) {
+      setError(err.message)
+    }
+    setBusy(false)
+  }
+
+  return (
+    <>
+      {online && !location && <p className="warn">{t('No meeting link yet.')}</p>}
+      <details>
+        <summary>{t(!online ? 'Change the place' : location ? 'Change the meeting link' : 'Add a meeting link')}</summary>
+        <form onSubmit={save}>
+          <label>
+            {t(online ? 'Meeting link' : 'Where you will meet')}
+            <input value={text} maxLength={200} required={!online} onChange={(e) => setText(e.target.value)} />
+          </label>
+          {error && <p className="error" role="alert">{t(error)}</p>}
+          <button disabled={busy}>{t('Save')}</button>
+        </form>
+      </details>
+    </>
+  )
+}
+
+// A web address becomes a link; anything else someone typed stays text.
+export const place = (location) => (/^https?:\/\//i.test(location)
+  ? <a href={location} target="_blank" rel="noopener noreferrer">{location}</a> : location)
+
 function Session({ session: s, names, onChange }) {
   const t = useT()
   const locale = LOCALES[useContext(LangContext)]
@@ -289,7 +333,7 @@ function Session({ session: s, names, onChange }) {
       {' · '}{t(learner ? '{name} teaches you' : 'You teach {name}', { name: other })}
       <br />
       {start.toLocaleString(locale, { timeZone: CAMPUS_ZONE, dateStyle: 'medium', timeStyle: 'short' })} · {t('{hours} h', { hours: s.hours })}
-      {' · '}{t(MODES[s.mode])}{s.location && `: ${s.location}`}
+      {' · '}{t(MODES[s.mode])}{s.location && <>: {place(s.location)}</>}
       {s.swap && <span className="muted"> · {t('swap, no credits')}</span>}
       {s.group && <span className="muted"> · {t('Group session')}</span>}
       {state && <><br /><span className="muted">{t(state, { name: other })}</span></>}
@@ -328,6 +372,9 @@ function Session({ session: s, names, onChange }) {
           </span>
         </label>
       ) : s.exam && happened && !s.settled && <><br /><span className="muted">{t('Exam mode is on for the quizzes.')}</span></>}
+      {s.status === 'scheduled' && now < end && !(s.group && learner) && (
+        <MeetingPlace location={s.location} mode={s.mode} path={`/sessions/${s.id}/location`} onChange={onChange} />
+      )}
       <div className="row">
         {learner && happened && now < start && <Link to={`/quiz/pre?session=${s.id}`}>{t('Pre-quiz')}</Link>}
         {learner && happened && now >= end && !s.settled && <Link to={`/quiz/post?session=${s.id}`}>{t('Post-quiz')}</Link>}

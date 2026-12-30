@@ -275,6 +275,46 @@ function Verifications() {
   )
 }
 
+// One account, with the way to keep it out and to let it back in.
+function Person({ person: u, onDone }) {
+  const t = useT()
+  const [reason, setReason] = useState(null) // null: the form is closed
+  const suspended = u.suspended !== null
+
+  function suspend(e) {
+    e.preventDefault()
+    onDone(`/admin/users/${u.id}/suspend`, { reason }, () => setReason(null))
+  }
+
+  return (
+    <li className="session">
+      <strong>{u.name}</strong> <span className="muted">{u.email}</span>
+      {u.role === 'admin' && ` (${t('admin')})`}
+      {u.reports > 0 && <span className="warn"> · {t('reports: {count}', { count: u.reports })}</span>}{' '}
+      {suspended ? (
+        <>
+          <span className="warn">{t('Suspended: {reason}', { reason: u.suspended })}</span>{' '}
+          <button type="button" className="link" aria-label={t('Lift the suspension of {name}', { name: u.name })}
+                  onClick={() => onDone(`/admin/users/${u.id}/unsuspend`, {})}>{t('Lift')}</button>
+        </>
+      ) : u.role !== 'admin' && (
+        <button type="button" className="link" aria-label={t('Suspend {name}', { name: u.name })} aria-expanded={reason !== null}
+                onClick={() => setReason(reason === null ? '' : null)}>{t('Suspend')}</button>
+      )}
+      {!suspended && reason !== null && (
+        <form onSubmit={suspend}>
+          <label>
+            {t('Reason (they read it when they try to log in)')}
+            <input value={reason} required maxLength={500} onChange={(e) => setReason(e.target.value)} />
+          </label>
+          <p className="muted">{t('They are logged out, and their requests, swaps and upcoming sessions are cancelled. Lifting it does not bring those back.')}</p>
+          <button className="danger">{t('Suspend')}</button>
+        </form>
+      )}
+    </li>
+  )
+}
+
 export default function Admin() {
   const t = useT()
   const locale = LOCALES[useContext(LangContext)]
@@ -355,13 +395,7 @@ export default function Admin() {
 
       <h2>{t('Users')}</h2>
       <ul className="list">
-        {data.users.map((u) => (
-          <li key={u.id} className="session">
-            <strong>{u.name}</strong> <span className="muted">{u.email}</span>
-            {u.role === 'admin' && ` (${t('admin')})`}
-            {u.reports > 0 && <span className="warn"> · {t('reports: {count}', { count: u.reports })}</span>}
-          </li>
-        ))}
+        {data.users.map((u) => <Person key={u.id} person={u} onDone={send} />)}
       </ul>
 
       <h2>{t('Skills')}</h2>

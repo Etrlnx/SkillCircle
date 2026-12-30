@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
 import { useAuth } from '../App.jsx'
 import { useT } from '../i18n.js'
 
 const ABOUT = {
   student: ['Teach what you know. Learn what you don\'t.', [
-    'Start with 3 free credits', 'A skill tree that shows what to learn next', 'Matches by level, language and free hours',
+    '3 free credits once you verify your college', 'A skill tree that shows what to learn next', 'Matches by level, language and free hours',
     'Swap directly or in a circle of three', 'English, Hindi and Tamil',
   ]],
   teacher: ['Bring what you teach to students who need it.', [
@@ -22,6 +22,7 @@ export default function AuthPage({ mode, teacher = false }) {
   const base = teacher ? '/teacher' : ''
   const { setUser } = useAuth()
   const navigate = useNavigate()
+  const { state } = useLocation() // {from}: the page that asked for a login
   const [form, setForm] = useState({ name: '', email: '', password: '', consent: false, qualification: '', institution: '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -36,7 +37,7 @@ export default function AuthPage({ mode, teacher = false }) {
     try {
       const body = signup ? { ...form, teacher } : { email: form.email, password: form.password, teacher }
       setUser(await api(`/auth/${mode}`, { method: 'POST', body }))
-      navigate(signup ? '/profile' : teacher ? '/dashboard' : '/skills')
+      navigate(signup ? '/profile' : state?.from ?? (teacher ? '/dashboard' : '/skills'))
     } catch (err) {
       setError(err.message)
     } finally {
@@ -48,11 +49,10 @@ export default function AuthPage({ mode, teacher = false }) {
 
   return (
     <div className="auth">
-      {/* logged-out visitors are always shown English */}
       <aside className="auth-side">
-        <p className="eyebrow">{teacher ? 'For teachers' : 'For students'}</p>
-        <h2>{headline}</h2>
-        <ul className="ticks">{points.map((point) => <li key={point}>{point}</li>)}</ul>
+        <p className="eyebrow">{t(teacher ? 'For teachers' : 'For students')}</p>
+        <h2>{t(headline)}</h2>
+        <ul className="ticks">{points.map((point) => <li key={point}>{t(point)}</li>)}</ul>
       </aside>
     <form className="card narrow stagger" onSubmit={submit}>
       <h1>{t(teacher ? (signup ? 'Create a teacher account' : 'Teacher log in') : signup ? 'Create your account' : 'Log in')}</h1>
@@ -90,15 +90,17 @@ export default function AuthPage({ mode, teacher = false }) {
             : 'I agree that my quiz results and progress are stored and shown only to me and my session partners.')}
         </label>
       )}
+      {signup && <p className="muted"><Link to="/privacy">{t('What we store and who sees it')}</Link></p>}
       {error && <p className="error" role="alert">{t(error)}</p>}
       <button disabled={busy}>{t(signup ? 'Sign up' : 'Log in')}</button>
+      {!signup && <p className="muted"><Link to="/reset">{t('Forgot your password?')}</Link></p>}
       <p className="muted">
         {signup ? <>{t('Already have an account?')} <Link to={`${base}/login`}>{t('Log in')}</Link></>
                 : <>{t('New here?')} <Link to={`${base}/signup`}>{t('Create an account')}</Link></>}
       </p>
       <p className="muted">
-        {teacher ? <>{t('Not a teacher?')} <Link to={`/${mode}`}>{t('Student page')}</Link></>
-                 : <>{t('Are you a teacher?')} <Link to={`/teacher/${mode}`}>{t('Teacher page')}</Link></>}
+        {teacher ? <>{t('Not a teacher?')} <Link to={`/${mode}`} state={state}>{t('Student page')}</Link></>
+                 : <>{t('Are you a teacher?')} <Link to={`/teacher/${mode}`} state={state}>{t('Teacher page')}</Link></>}
       </p>
     </form>
     </div>

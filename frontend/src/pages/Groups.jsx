@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState } from 'react'
 import { api, CAMPUS_ZONE } from '../api.js'
 import { LangContext, LOCALES, useT } from '../i18n.js'
+import { MeetingPlace, place } from './Sessions.jsx'
 
 // Group sessions, shown on the Sessions page: take a seat, or (teacher accounts) open a group.
 const EMPTY = { skill: '', starts_at: '', hours: 1, seats: 8, mode: 'online', location: '' }
@@ -52,12 +53,16 @@ export default function Groups({ names, version, onChange }) {
             {' · '}{x.hosting ? t('You host') : x.teacher}
             <br />
             {new Date(x.starts_at).toLocaleString(locale, { timeZone: CAMPUS_ZONE, dateStyle: 'medium', timeStyle: 'short' })} · {t('{hours} h', { hours: x.hours })}
-            {' · '}{t(x.mode === 'online' ? 'Online' : 'In person')}{x.location && `: ${x.location}`}
+            {' · '}{t(x.mode === 'online' ? 'Online' : 'In person')}{x.location && <>: {place(x.location)}</>}
             <br />
             <span className="muted">
               {t('{taken} of {seats} seats taken', x)} · {t('{total} credits a seat', x)}
               {x.joined && ` · ${t('You have a seat')}`}
             </span>
+            {x.hosting && (
+              <MeetingPlace location={x.location} mode={x.mode} path={`/groups/${x.id}/location`}
+                            onChange={(groups) => { setData(groups); onChange() }} />
+            )}
             {x.hosting && (
               <div className="row">
                 <button type="button" className="secondary" disabled={busy} onClick={() => send(`/groups/${x.id}/cancel`)}>{t('Cancel session')}</button>

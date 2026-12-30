@@ -110,6 +110,10 @@ export default function StudyPlan() {
         const open = nodes.filter((n) => !n.mastered)
         setData({ plans, open, names: Object.fromEntries(nodes.map((n) => [n.id, n.name])) })
         setForm((f) => ({ ...f, goal: (open.find((n) => n.goal) ?? open[0])?.id ?? '' }))
+        // newly stuck on a step: the plan is rewritten, which can take the model a while, with the old one on show
+        if (plans.some((p) => p.outdated)) {
+          return api('/study-plans/refresh', { method: 'POST' }).then((fresh) => setData((d) => ({ ...d, plans: fresh })))
+        }
       })
       .catch((err) => setError(err.message))
   }, [])
