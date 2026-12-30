@@ -81,6 +81,7 @@ def create_app(test_config=None):
     with app.app_context():
         # ponytail: create_all, no migrations yet; add Alembic once a deployed database needs schema changes
         check_slots_converted()
+        check_tickets_converted()
         db.create_all()
         if Skill.query.count() == 0:
             seed_skills(json.loads(SKILLS_FILE.read_text()))
@@ -195,6 +196,13 @@ def check_slots_converted():
     if inspector.has_table("availability") and any(c["name"] == "slot" for c in inspector.get_columns("availability")):
         raise RuntimeError("this database still has three slots a day: stop the app and run "
                            f"`python tools/convert_slots.py \"{db.engine.url.database}\"`")
+
+
+def check_tickets_converted():
+    """Refuse a database from before help tickets: its reports would drop out of sight, and refunds would fail."""
+    if inspect(db.engine).has_table("reports"):
+        raise RuntimeError("this database still keeps reports apart from help tickets: stop the app and run "
+                           f"`python tools/convert_tickets.py \"{db.engine.url.database}\"`")
 
 
 def import_questions(items):

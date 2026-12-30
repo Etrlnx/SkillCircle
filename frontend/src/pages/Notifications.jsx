@@ -19,7 +19,10 @@ const KINDS = {
   reminder_confirm: ['Say what happened in your {skill} session with {name} of {time}', '/sessions'],
   warning: ['Warning: your {skill} session with {name} of {time} did not show enough progress. The third warning blocks the topic.', '/sessions'],
   topic_blocked: ['{skill} is now blocked for you after three warnings. You can appeal with a help ticket from the session of {time}.', '/sessions'],
-  ticket_reply: ['An admin replied to your ticket about {name}', '/profile'],
+  ticket_new: ['{name} opened a help ticket', '/admin'],
+  ticket_reply: ['An admin replied to your help ticket', '/help'],
+  refunded: ['An admin refunded the credits for the {skill} session of {time}', '/sessions'],
+  rated: ['{name} rated your {skill} session of {time}', '/sessions'],
 }
 
 export default function Notifications() {

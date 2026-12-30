@@ -36,6 +36,21 @@ def is_settled(session_id):
     return CreditEntry.query.filter_by(session_id=session_id).first() is not None
 
 
+def is_refunded(session_id):
+    return CreditEntry.query.filter_by(session_id=session_id, reason="refund").first() is not None
+
+
+def refund(s):
+    """Nobody pays for this session: give back what it moved, or stop it from ever being charged. The entries
+    also mark it settled. The caller locks the session, checks it isn't refunded already, and commits."""
+    # ponytail: a refunded teach entry still counts toward that week's earning cap
+    moved = {s.learner_id: 0.0}
+    for e in CreditEntry.query.filter_by(session_id=s.id):
+        moved[e.user_id] = moved.get(e.user_id, 0.0) + e.amount
+    db.session.add_all(CreditEntry(user_id=user_id, amount=0.0 - amount, reason="refund", session_id=s.id)
+                       for user_id, amount in moved.items())
+
+
 def has_quizzes(s):
     """The learner took both the pre- and the post-quiz for this session."""
     kinds = {a.kind for a in QuizAttempt.query.filter_by(session_id=s.id, user_id=s.learner_id)}

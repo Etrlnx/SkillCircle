@@ -124,31 +124,6 @@ function SkillRows({ title, rows, setRows, skills, levelKey, levels, exclude, ne
   )
 }
 
-// The help tickets you opened, with the admins' replies.
-function Tickets() {
-  const t = useT()
-  const [tickets, setTickets] = useState([])
-  useEffect(() => { api('/reports').then(setTickets).catch(() => {}) }, [])
-
-  if (tickets.length === 0) return null
-  return (
-    <section className="card">
-      <h2>{t('My tickets')}</h2>
-      <ul className="list">
-        {tickets.map((r) => (
-          <li key={r.id} className="session">
-            <strong>{r.reported}</strong> <span className={r.status === 'open' ? 'warn' : 'ok'}>
-              {t(r.status === 'open' ? 'Waiting for a reply' : 'Resolved')}
-            </span>
-            <p className="prompt">{r.reason}</p>
-            {r.reply && <p className="prompt">{t('Reply: {reply}', { reply: r.reply })}</p>}
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
 // People you blocked, with the way back.
 function Blocked() {
   const t = useT()
@@ -321,7 +296,6 @@ export default function Profile() {
       <button>{t('Save profile')}</button>
     </form>
     {form.teacher && <Verify />}
-    <Tickets />
     <Blocked />
     </>
   )

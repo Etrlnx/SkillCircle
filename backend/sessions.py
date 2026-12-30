@@ -16,7 +16,7 @@ from core.teaching import MIN_SESSIONS, learning_gain, teaching_score
 
 from .api import int_in, load_skills, mastery_of
 from .auth import admin_required, json_body, login_required
-from .ledger import POST_QUIZ_GRACE, balance, has_quizzes, is_settled, paid_sessions, settle
+from .ledger import POST_QUIZ_GRACE, balance, has_quizzes, is_refunded, is_settled, paid_sessions, settle
 from .models import (Availability, CreditEntry, ExchangeCycle, ExchangeCycleMember, LearningSession, MatchRequest,
                      Quiz, QuizAttempt, Review, SessionAnswer, SessionExam, SessionMastery, SharedStreak, Skill, SkillOffered, account_of, db,
                      SessionPrice, TopicDecision, locked, utc_now)
@@ -101,7 +101,8 @@ def warnings_of(learner_id, skill_id):
                            expected_hours(db.session.get(Skill, skill_id).difficulty))
     ruled = db.session.get(TopicDecision, (learner_id, skill_id))
     cleared = ruled.at if ruled and not ruled.blocked else None
-    return [s for s in sessions if s.id in ids and (cleared is None or s.starts_at > cleared)]
+    return [s for s in sessions if s.id in ids and not is_refunded(s.id)
+            and (cleared is None or s.starts_at > cleared)]
 
 
 def topic_state(user_id, skill_id, tree, mastery):
@@ -288,7 +289,7 @@ def session_json(s):
                 learner=name_of(s.learner_id), teacher=name_of(s.teacher_id),
                 starts_at=s.starts_at.isoformat() + "Z", hours=s.hours, mode=s.mode, location=s.location,
                 status=s.status, learner_confirmed=s.learner_confirmed, teacher_confirmed=s.teacher_confirmed,
-                swap=s.cycle_id is not None, price=price_json(s), quiz_scores=quiz_scores(s) if g.user.id == s.teacher_id else None, settled=is_settled(s.id), review=review_json(s),
+                swap=s.cycle_id is not None, price=price_json(s), quiz_scores=quiz_scores(s) if g.user.id == s.teacher_id else None, settled=is_settled(s.id), refunded=is_refunded(s.id), review=review_json(s),
                 exam=db.session.get(SessionExam, s.id) is not None, exam_locked=exam_locked(s))
 
 
@@ -313,7 +314,13 @@ def finish(s, waive_quizzes=False):
     # unquizzed sessions say nothing about mastery
     if snapshot and snapshot.after is None and s.status == "completed" and has_quizzes(s):
         record_after(s)
-    return settle(s, waive_quizzes)
+    was_settled = is_settled(s.id)
+    result = settle(s, waive_quizzes)
+    # the teacher hears of a rating only now, so it can't decide whether they confirm (review_json)
+    if not was_settled and is_settled(s.id) and s.status == "completed" and db.session.get(Review, s.id):
+        notify(s.teacher_id, "rated", s.learner_id, session_id=s.id, skill=s.skill_id,
+               starts_at=s.starts_at.isoformat() + "Z")
+    return result
 
 
 def settle_overdue(*where):

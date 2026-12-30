@@ -2,8 +2,9 @@ import { useCallback, useContext, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, CAMPUS_ZONE } from '../api.js'
 import { LangContext, LOCALES, useT } from '../i18n.js'
+import { CATEGORIES } from '../Safety.jsx'
 
-// The admin's view (M10): reports, unsettled sessions, users, skills, and the way to question review.
+// The admin's view (M10): help tickets, unsettled sessions, users, skills, and the way to question review.
 const RESOLUTIONS = {
   completed: 'It took place',
   no_show_learner: 'The learner did not attend',
@@ -58,6 +59,43 @@ function Reply({ id, aboutSession, onDone }) {
       <label>{t('Your reply')}<textarea rows={2} maxLength={1000} required value={reply} onChange={(e) => setReply(e.target.value)} /></label>
       <button className="secondary">{t('Reply and resolve')}</button>
     </form>
+  )
+}
+
+const PRIORITIES = { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' }
+
+// The queue: the most urgent open ticket first (the server sorts).
+function Ticket({ ticket: r, onDone }) {
+  const t = useT()
+  const locale = LOCALES[useContext(LangContext)]
+
+  function refund() {
+    const question = 'Refund this session? The learner gets the credits back and the teacher loses what they earned. This cannot be undone.'
+    if (window.confirm(t(question))) onDone(`/admin/reports/${r.id}/refund`)
+  }
+
+  return (
+    <li className="session">
+      <strong>{t(CATEGORIES[r.category])}</strong> ·{' '}
+      {r.reported ? t('{name} reported {other}', { name: r.reporter, other: r.reported }) : r.reporter}
+      <span className="muted"> · {new Date(r.at).toLocaleDateString(locale)}</span>
+      {r.session_id && <span className="muted"> · {t('Session {id}', { id: r.session_id })}</span>}
+      <p className="prompt">{r.reason}</p>
+      {r.block_advised && <p className="warn">{t('The teacher recommends blocking this topic.')}</p>}
+      <div className="row">
+        {r.status === 'open' && (
+          <select aria-label={t('Priority')} value={r.priority}
+                  onChange={(e) => onDone(`/admin/reports/${r.id}/priority`, { priority: e.target.value })}>
+            {Object.entries(PRIORITIES).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
+          </select>
+        )}
+        {r.refund === 'open' && <button type="button" className="secondary" onClick={refund}>{t('Refund credits')}</button>}
+        {r.refund === 'done' && <span className="ok">{t('Credits refunded')}</span>}
+      </div>
+      {r.status === 'open'
+        ? <Reply id={r.id} aboutSession={!!r.session_id} onDone={onDone} />
+        : <p><span className="ok">{t('Resolved')}</span> {r.reply}</p>}
+    </li>
   )
 }
 
@@ -251,22 +289,11 @@ export default function Admin() {
 
       <Pricing />
 
-      <h2>{t('Reports')}</h2>
-      <p className="muted">{t('Oldest first. Aim to answer within 2 days.')}</p>
-      {data.reports.length === 0 && <p className="muted">{t('No reports.')}</p>}
+      <h2>{t('Help tickets')}</h2>
+      <p className="muted">{t('Most urgent first. Aim to answer within 2 days.')}</p>
+      {data.reports.length === 0 && <p className="muted">{t('No tickets yet.')}</p>}
       <ul className="list">
-        {data.reports.map((r) => (
-          <li key={r.id} className="session">
-            {t('{name} reported {other}', { name: r.reporter, other: r.reported })}
-            <span className="muted"> · {new Date(r.at).toLocaleDateString(locale)}</span>
-            {r.session_id && <span className="muted"> · {t('Session {id}', { id: r.session_id })}</span>}
-            <p className="prompt">{r.reason}</p>
-            {r.block_advised && <p className="warn">{t('The teacher recommends blocking this topic.')}</p>}
-            {r.status === 'open'
-              ? <Reply id={r.id} aboutSession={!!r.session_id} onDone={send} />
-              : <p><span className="ok">{t('Resolved')}</span> {r.reply}</p>}
-          </li>
-        ))}
+        {data.reports.map((r) => <Ticket key={r.id} ticket={r} onDone={send} />)}
       </ul>
 
       <h2>{t('Unsettled sessions')}</h2>

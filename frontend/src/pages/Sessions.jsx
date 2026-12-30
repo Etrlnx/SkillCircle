@@ -181,7 +181,7 @@ function Booking({ booking, names, onBooked }) {
 }
 
 // "What happened?", with the learner's review when the session took place.
-function Confirm({ session, learner, other, onDone }) {
+export function Confirm({ session, learner, other, onDone }) {
   const t = useT()
   const theirs = learner ? session.teacher_confirmed : session.learner_confirmed
   const outcomes = {
@@ -277,6 +277,7 @@ function Session({ session: s, names, onChange }) {
   }
 
   const state = cancelled ? 'Cancelled'
+    : s.refunded ? 'Refunded by an admin'
     : s.settled ? 'Done: credits settled'
       : agreedBoth ? 'Confirmed. Credits move once the post-quiz is done, or 48 hours after the session.'
         : mine ? 'Waiting for {name} to confirm' : null

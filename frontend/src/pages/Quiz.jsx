@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
 import { useT } from '../i18n.js'
+import Safety from '../Safety.jsx'
+import { Confirm } from './Sessions.jsx'
 
 const TITLES = { placement: 'Placement quiz', teach: 'Teaching test', unified: 'Unified test', practice: 'Practice quiz', pre: 'Pre-session quiz', post: 'Post-session quiz' }
 const MAX_STRIKES = 5
@@ -14,6 +16,35 @@ const enterFullscreen = () => Promise.race([
   new Promise((done) => setTimeout(done, 1000)),
 ])
 const leaveFullscreen = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}) }
+
+// After a post-quiz: rate the teacher while the rating can still count, and report a problem.
+function AfterSession({ id }) {
+  const t = useT()
+  const [session, setSession] = useState(null)
+  const [error, setError] = useState('')
+  const load = useCallback(
+    () => api('/sessions').then((all) => setSession(all.find((s) => s.id === id))).catch((err) => setError(err.message)),
+    [id],
+  )
+  useEffect(() => { load() }, [load])
+
+  if (error) return <p className="error" role="alert">{t(error)}</p>
+  if (!session) return null
+  return (
+    <section className="card">
+      {!session.settled && !session.learner_confirmed ? (
+        <>
+          <h2>{t('Rate your teacher')}</h2>
+          <Confirm session={session} learner other={session.teacher} onDone={load} />
+        </>
+      ) : session.review && (
+        <p>{t('Your rating')}: {'★'.repeat(session.review.rating)} {session.review.rating}/5</p>
+      )}
+      <p className="muted">{t('Something went wrong with this session?')}</p>
+      <Safety userId={session.teacher_id} name={session.teacher} sessionId={session.id} onBlocked={load} />
+    </section>
+  )
+}
 
 export default function Quiz() {
   const t = useT()
@@ -231,5 +262,5 @@ export default function Quiz() {
     )
   }
 
-  return <>{screen}{dock}</>
+  return <>{screen}{kind === 'post' && result && <AfterSession id={session} />}{dock}</>
 }

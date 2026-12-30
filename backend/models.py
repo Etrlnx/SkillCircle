@@ -392,7 +392,7 @@ class CreditEntry(db.Model):
     reason = db.Column(db.String(10), nullable=False)
     session_id = db.Column(db.Integer, db.ForeignKey("sessions.id"))
     created_at = db.Column(db.DateTime, nullable=False, default=now)
-    __table_args__ = (one_of("reason", ("starter", "learn", "teach", "no_show")),)
+    __table_args__ = (one_of("reason", ("starter", "learn", "teach", "no_show", "refund")),)
 
 
 class StudyPlan(db.Model):
@@ -416,24 +416,28 @@ class Notification(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=now)
 
 
-class Report(db.Model):
-    __tablename__ = "reports"
+# a ticket's category and the priority it starts with; an admin can change the priority
+TICKET_CATEGORIES = dict(safety="urgent", credits="high", teaching="high", lost_teacher="high",
+                         account="medium", appeal="medium", bug="low", other="low")
+PRIORITIES = ("urgent", "high", "medium", "low")
+
+
+class Ticket(db.Model):
+    """A help ticket: a question, a bug, or a report about someone. It closes with an admin's reply.
+    Databases from before it had reports and ticket_details instead: tools/convert_tickets.py."""
+    __tablename__ = "tickets"
     id = db.Column(db.Integer, primary_key=True)
     reporter_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
-    reported_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    reported_id = db.Column(db.Integer, db.ForeignKey("users.id"))  # none for a question or a bug
+    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id", ondelete="SET NULL"))
+    category = db.Column(db.String(20), nullable=False)  # no CHECK: adding one later needs no conversion
+    priority = db.Column(db.String(10), nullable=False)
     reason = db.Column(db.Text, nullable=False)
     status = db.Column(db.String(10), nullable=False, default="open")
-    created_at = db.Column(db.DateTime, nullable=False, default=now)
-    __table_args__ = (one_of("status", ("open", "resolved")),)
-
-
-class TicketDetail(db.Model):
-    """What a help ticket (a Report) has beyond the report: its session and the admin's reply."""
-    __tablename__ = "ticket_details"
-    report_id = db.Column(db.Integer, db.ForeignKey("reports.id", ondelete="CASCADE"), primary_key=True)
-    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id", ondelete="SET NULL"))
     reply = db.Column(db.Text)
     block_advised = db.Column(db.Boolean, nullable=False, default=False)  # the teacher says to block the topic
+    created_at = db.Column(db.DateTime, nullable=False, default=now)
+    __table_args__ = (one_of("status", ("open", "resolved")), one_of("priority", PRIORITIES))
 
 
 class TopicDecision(db.Model):

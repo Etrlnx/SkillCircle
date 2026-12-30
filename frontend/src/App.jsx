@@ -5,6 +5,7 @@ import { LangContext, LOCALES, useT } from './i18n.js'
 import Admin from './pages/Admin.jsx'
 import AuthPage from './pages/AuthPage.jsx'
 import Dashboard from './pages/Dashboard.jsx'
+import Help from './pages/Help.jsx'
 import Home from './pages/Home.jsx'
 import Matches from './pages/Matches.jsx'
 import Notifications from './pages/Notifications.jsx'
@@ -158,6 +159,7 @@ export default function App() {
           <Route path="/plan" element={<RequireAuth><StudyPlan /></RequireAuth>} />
           <Route path="/sessions" element={<RequireAuth><Sessions /></RequireAuth>} />
           <Route path="/notifications" element={<RequireAuth><Notifications /></RequireAuth>} />
+          <Route path="/help" element={<RequireAuth><Help /></RequireAuth>} />
           <Route path="/admin" element={user?.role === 'admin' ? <Admin /> : <Navigate to="/skills" replace />} />
           <Route path="/quiz/:kind" element={<RequireAuth><Quiz key={location.key} /></RequireAuth>} />
           <Route path="/review" element={user?.role === 'admin' ? <Review /> : <Navigate to="/skills" replace />} />

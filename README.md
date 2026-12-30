@@ -272,7 +272,7 @@ The database is one file, `instance/skillcircle.db`.
 `Users` (with role: student/admin) · `StudentProfiles` · `UserLanguages` · `Availability` ·
 `Skills` · `SkillPrerequisites` · `SkillsOffered` · `LearningGoals` · `QuestionBank` ·
 `Quizzes` · `QuizStrikes` · `QuizAttempts` · `SessionExams` · `Mastery` · `MatchRequests` · `ExchangeCycles` · `ExchangeCycleMembers` ·
-`Sessions` (confirmed hours) · `SessionMastery` · `Reviews` · `CreditLedger` · `StudyPlans` · `Notifications` · `Reports` · `Blocks` (safety)
+`Sessions` (confirmed hours) · `SessionMastery` · `Reviews` · `CreditLedger` · `StudyPlans` · `Notifications` · `Tickets` · `Blocks` (safety)
 
 Main relationships, split by area (conceptual; [backend/models.py](backend/models.py) has the exact schema):
 
@@ -286,7 +286,7 @@ erDiagram
     Users ||--o{ UserLanguages : speaks
     Users ||--o{ Availability : sets
     Users ||--o{ Notifications : receives
-    Users ||--o{ Reports : "files or is named in"
+    Users ||--o{ Tickets : "files or is named in"
     Users ||--o{ Blocks : "blocks or is blocked"
 ```
 
@@ -649,10 +649,17 @@ can no longer pay.
   one account, student or teacher. Students who pass the teaching test can still teach.
 - **Staying logged in:** a login survives closing the tab or browser, and ends after 30 minutes with no
   activity or on logout.
-- **Help tickets:** a user can open a ticket about anyone they can come across (a listed teacher, or a request,
-  session or cycle partner), from a session if it is about one. An admin answers the oldest first (target: 2
-  days) and must write a reply to resolve it; the sender reads it under "My tickets". The person named is not
-  told. On a ticket about a session the admin can also block that learner's topic or clear its warnings.
+- **Help tickets:** under Help, a user can open a ticket about anything: a session, another person, a site bug
+  or a question. The category sets the priority: safety is urgent; lost credits or money, a session problem and a
+  lost teacher are high; account and appeal tickets are medium; bugs and questions are low. A ticket about a
+  person (anyone they can come across) or a session can also be raised from the session or after its post-quiz.
+  Admins are notified, see the most urgent first (target: 2 days), can change the priority, and must write a
+  reply to resolve it. The person named is not told. On a ticket about a session the admin can also block that
+  learner's topic, clear its warnings, or refund it: the learner gets the credits back and the teacher loses
+  what they earned. A database from before this needs `python tools/convert_tickets.py` once, with the app
+  stopped.
+- **Ratings:** the learner rates a completed session when confirming it, which the post-quiz screen offers too.
+  The teacher is told once the session's credits settle.
 - **Block:** works both ways and holds on every way of pairing two people: matching, requests, cycles,
   booking and study plan peers. It cancels their open requests and upcoming sessions, dissolves cycles they
   share (with their upcoming free sessions, a third member's too), stops notifications between them and hides review comments from the person the block is against.
@@ -784,7 +791,7 @@ backend/
   exchange.py        exchange cycles: proposals, acceptance, dropout
   sessions.py        booking, confirmation, reviews, credits and progress endpoints
   notifications.py   in-app notifications and reminders
-  safety.py          report and block; the admin's reports and users
+  safety.py          help tickets, refunds and blocks; the admin's tickets and users
   api.py             profile, skills, skill tree
   quizzes.py         question review and placement / pre / post / practice quizzes
   plans.py           study plans: building, editing, regeneration when stuck
@@ -797,6 +804,7 @@ frontend/
 tools/
   build_index.py     regenerates index.json
   convert_slots.py   backs up and converts a database from three daily slots to hourly ones
+  convert_tickets.py backs up and converts a database from reports to help tickets and refunds
 synthetic/
   skills.json        seed skill graph (prerequisite DAG)
   generate.py        synthetic campus generator

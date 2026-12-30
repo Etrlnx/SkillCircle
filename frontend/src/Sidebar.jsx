@@ -13,6 +13,7 @@ const ICONS = {
   sessions: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4',
   notifications: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
   profile: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01',
   admin: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
   logout: 'M10 4H4v16h6M16 8l4 4-4 4M20 12H9',
   panel: 'M3 4h18v16H3zM9 4v16',
@@ -26,6 +27,7 @@ export const LINKS = [
   ['/sessions', 'Sessions', 'sessions'],
   ['/notifications', 'Notifications', 'notifications'],
   ['/profile', 'Profile', 'profile'],
+  ['/help', 'Help', 'help'],
 ]
 
 function Icon({ name }) {

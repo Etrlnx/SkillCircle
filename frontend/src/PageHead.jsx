@@ -7,7 +7,7 @@ const PAGES = {
   '/dashboard': ['Your dashboard', 'What you have learned, what you have taught and the credits you can spend.', [
     'Learning costs 1 credit per hour.', 'Teaching earns credits back, and good ratings earn more.', 'Your streak counts weeks in a row with a confirmed session.']],
   '/profile': ['Your profile', 'Tell matching who you are: your languages, your free hours and the skills you offer and want.', [
-    'More free hours means more possible matches.', 'To teach a skill, pass its quiz and then its teaching test.', 'Your help tickets and blocked people are kept here too.']],
+    'More free hours means more possible matches.', 'To teach a skill, pass its quiz and then its teaching test.', 'People you blocked are listed here too.']],
   '/skills': ['Skill tree', 'Every skill and what it builds on. Pick one to see your mastery and take its quiz.', [
     'At 85% mastery you can take the teaching test.', 'Prerequisites show what to learn first.', 'Your goal and the path to it are highlighted.']],
   '/matches': ['Matches', 'People who fit your level, language and free hours.', [
@@ -18,8 +18,10 @@ const PAGES = {
     'Take the quiz before and after each session.', 'Credits move only when both reports match.', 'Booked hours stay reserved until the session is settled.']],
   '/notifications': ['Notifications', 'Requests, bookings, reminders and decisions about your account.', [
     'Unread items are counted in the sidebar.', 'Reminders appear when a session is due.', 'Changes to your swaps and circles are announced here.']],
-  '/admin': ['Admin', 'Reports, sessions, people, skills, prices and the AI model.', [
-    'Resolve reports and disputed sessions.', 'New prices apply to new bookings only.', 'Review questions before students see them.']],
+  '/help': ['Help', 'Raise a ticket about a problem, a question or a bug, and read the reply.', [
+    'Safety and money problems are looked at first.', 'A ticket closes with an admin’s reply.', 'Pick the session it is about, so the admin can check it.']],
+  '/admin': ['Admin', 'Help tickets, sessions, people, skills, prices and the AI model.', [
+    'Answer tickets and resolve disputed sessions.', 'New prices apply to new bookings only.', 'Review questions before students see them.']],
   '/review': ['Question review', 'Approve or reject questions before students see them.', [
     'Check that exactly one option is correct.', 'Only approved questions appear in quizzes.', 'Teaching tests use medium and hard questions.']],
 }
