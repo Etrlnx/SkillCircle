@@ -59,9 +59,43 @@ class Teacher(db.Model):
 
 
 def account_of(user_id):
-    """What others may see of a teacher account, or None for a student."""
+    """What others may see of a teacher account, or None for a student. college_verified covers membership of a
+    college only, never the qualification."""
     t = db.session.get(Teacher, user_id)
-    return dict(qualification=t.qualification, institution=t.institution) if t else None
+    if t is None:
+        return None
+    proof = db.session.get(Verification, user_id)
+    return dict(qualification=t.qualification, institution=t.institution, college_verified=proof is not None,
+                college_domain=proof.proof.split("@")[1] if proof and proof.method == "email" else "")
+
+
+class Verification(db.Model):
+    """A teacher account shown to belong to a college. `proof` is the college address or the ID card number,
+    unique so that one of either verifies one account."""
+    __tablename__ = "verifications"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    method = db.Column(db.String(10), nullable=False)
+    proof = db.Column(db.String(254), unique=True, nullable=False)
+    at = db.Column(db.DateTime, nullable=False, default=now)
+    __table_args__ = (one_of("method", ("email", "id_card")),)
+
+
+class EmailCode(db.Model):
+    """The code last sent to a college address, stored hashed."""
+    __tablename__ = "email_codes"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    email = db.Column(db.String(254), nullable=False)
+    code_hash = db.Column(db.String(64), nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    tries = db.Column(db.Integer, nullable=False, default=0)
+
+
+class IdRequest(db.Model):
+    """An ID card waiting for an admin. The image is a file, deleted with this row."""
+    __tablename__ = "id_requests"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    id_number = db.Column(db.String(50), nullable=False)
+    at = db.Column(db.DateTime, nullable=False, default=now)
 
 
 # ---- pricing (nothing is charged yet) ---------------------------------------------------------

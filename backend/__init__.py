@@ -11,6 +11,8 @@ Configuration comes from environment variables:
   SECRET_KEY              signs session cookies (a random one is used if unset; logins reset on restart)
   DATABASE_URL            default sqlite:///instance/skillcircle.db
   ALLOWED_EMAIL_SUFFIXES  comma-separated email domain endings allowed to sign up (default empty: any domain)
+  COLLEGE_EMAIL_DOMAINS   comma-separated college domains a teacher can verify with by emailed code
+  SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM   mail server for those codes (STARTTLS, port 587)
   SESSION_COOKIE_SECURE   1: send the login cookie over HTTPS only (set it on a public server)
 """
 import json
@@ -66,6 +68,8 @@ def create_app(test_config=None):
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1",
         MAX_CONTENT_LENGTH=MAX_BODY_BYTES,
+        COLLEGE_EMAIL_DOMAINS=os.environ.get("COLLEGE_EMAIL_DOMAINS", ""),
+        ID_CARD_DIR=str(ROOT / "instance" / "id_cards"),  # uploaded cards, until an admin decides
     )
     if test_config:
         app.config.update(test_config)
@@ -92,6 +96,7 @@ def create_app(test_config=None):
     from .quizzes import bp as quizzes_bp
     from .safety import bp as safety_bp
     from .sessions import bp as sessions_bp
+    from .verification import bp as verification_bp
     app.register_blueprint(auth_bp)
     app.register_blueprint(api_bp)
     app.register_blueprint(sessions_bp)
@@ -102,6 +107,7 @@ def create_app(test_config=None):
     app.register_blueprint(pricing_bp)
     app.register_blueprint(notifications_bp)
     app.register_blueprint(safety_bp)
+    app.register_blueprint(verification_bp)
 
     @app.before_request
     def refuse_other_sites():

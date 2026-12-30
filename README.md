@@ -359,6 +359,18 @@ payments are not built, so credits work as they did.
   teacher has agreed and an admin allows it. A course with no prerequisites has none.
 - The price is locked when the session is booked. Sessions that are part of a swap have none.
 
+## Teacher verification
+
+A teacher account can show that it belongs to a college, from the profile page:
+
+1. **Emailed code:** a 6-digit code to an address on `COLLEGE_EMAIL_DOMAINS` (10 minutes, 5 tries, 3 sends an
+   hour). Needs `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM`.
+2. **Fallback:** a photo of the college ID card and its number, approved or rejected by an admin. The photo is
+   deleted on the decision; the number is kept. One address or number verifies one account.
+
+This proves college membership, not a qualification, so admins still set price levels. Changing the institution
+removes a verification that came from the ID card. Students are not verified.
+
 ## MVP modules
 
 ### 1. Profiles and skill tree

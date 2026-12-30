@@ -15,7 +15,7 @@ def test_teacher_signup_and_separate_login(app):
     made = signup(client, "meena@x.in", **TEACHER)
     assert made.status_code == 201 and made.json["teacher"]
     assert client.get("/api/profile").json["teacher"] == dict(qualification="M.Tech", institution="Anna University",
-                                                            level=1, offers_discount=False)
+                                                            college_verified=False, college_domain="", level=1, offers_discount=False)
     assert client.get("/api/dashboard").json["teacher"]
     signup(app.test_client(), "ravi@x.in")
 

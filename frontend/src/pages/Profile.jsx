@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api.js'
 import { useAuth } from '../App.jsx'
 import { LANGUAGES, useT } from '../i18n.js'
+import Verify from '../Verify.jsx'
 
 export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 // The one-hour slots of a day, which runs from 04:00 to 04:00: a period's hours are the clock hour each starts.
@@ -252,7 +253,7 @@ export default function Profile() {
       <label>{t('Name')}<input value={form.name} onChange={(e) => set({ name: e.target.value })} required maxLength={100} /></label>
       {form.teacher ? (
         <fieldset>
-          <legend>{t('Teacher account (not verified)')}</legend>
+          <legend>{t('Teacher account')}</legend>
           <label>
             {t('Qualification')}
             <input value={form.teacher.qualification} required maxLength={100} placeholder={t('e.g. M.Tech, PhD')}
@@ -319,6 +320,7 @@ export default function Profile() {
       {status.saved && <p className="ok" role="status">{t('Saved.')}</p>}
       <button>{t('Save profile')}</button>
     </form>
+    {form.teacher && <Verify />}
     <Tickets />
     <Blocked />
     </>

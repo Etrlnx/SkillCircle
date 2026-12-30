@@ -55,7 +55,9 @@ export default function Matches() {
   const skill = (id) => data.names[id] ?? id
   // shown beside a teacher account's name; the details are their own claim
   const badge = (account) => account && (
-    <span className="muted"> · {t('Teacher account (not verified)')}: {[account.qualification, account.institution].filter(Boolean).join(', ')}</span>
+    <span className="muted"> · {account.college_verified
+      ? t('Teacher account (college verified {domain})', { domain: account.college_domain }).replace(' )', ')')
+      : t('Teacher account (not verified)')}: {[account.qualification, account.institution].filter(Boolean).join(', ')}</span>
   )
   // text has {skills}: who can teach whom depends on which side of the match you are on
   const note = (text, ids = [], hours) => (

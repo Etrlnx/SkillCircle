@@ -149,6 +149,45 @@ function Pricing() {
   )
 }
 
+// Teachers' college ID cards waiting for a decision.
+function Verifications() {
+  const t = useT()
+  const [rows, setRows] = useState([])
+  const [error, setError] = useState('')
+  useEffect(() => { api('/admin/verifications').then(setRows).catch((err) => setError(err.message)) }, [])
+
+  async function decide(id, approve) {
+    setError('')
+    try {
+      setRows(await api(`/admin/verifications/${id}`, { method: 'POST', body: { approve } }))
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  return (
+    <>
+      <h2>{t('ID cards to review')}</h2>
+      {error && <p className="error" role="alert">{t(error)}</p>}
+      {rows.length === 0 && <p className="muted">{t('Nothing waiting.')}</p>}
+      <ul className="list">
+        {rows.map((x) => (
+          <li key={x.user_id} className="session">
+            <strong>{x.name}</strong> <span className="muted">{x.institution}</span>
+            <p>{t('ID number: {number}', { number: x.id_number })}</p>
+            <img src={`/api/admin/verifications/${x.user_id}/image`} alt={t('ID card of {name}', { name: x.name })}
+                 style={{ maxWidth: '100%' }} />
+            <div className="row">
+              <button type="button" onClick={() => decide(x.user_id, true)}>{t('Approve')}</button>
+              <button type="button" className="secondary" onClick={() => decide(x.user_id, false)}>{t('Reject')}</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
 export default function Admin() {
   const t = useT()
   const locale = LOCALES[useContext(LangContext)]
@@ -207,6 +246,8 @@ export default function Admin() {
         <option value="gemini">Gemini</option>
       </select>
       <p className="muted">{t('Irrelevant data is never shared through the Gemini API. It gets only what each request needs, never names, mobile numbers, emails or ID numbers.')}</p>
+
+      <Verifications />
 
       <Pricing />
 

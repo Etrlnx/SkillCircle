@@ -9,7 +9,7 @@ from core.skill_tree import MASTERED, SkillTree
 
 from .auth import admin_required, json_body, login_required, teacher_details
 from .models import (LANGUAGES, Availability, LearningGoal, Mastery, SharedStreak, Skill, SkillOffered,
-                     SkillPrerequisite, StudentProfile, Teacher, TeacherLevel, DiscountOffer, UserLanguage, account_of, db,
+                     SkillPrerequisite, StudentProfile, Teacher, TeacherLevel, DiscountOffer, UserLanguage, Verification, account_of, db,
                      passed_teaching)
 
 bp = Blueprint("api", __name__, url_prefix="/api")
@@ -139,7 +139,10 @@ def update_profile():
     if account and sent is not None:  # a student sending it stays a student
         if not isinstance(sent, dict):
             abort(400, "teacher details must be an object")
-        account.qualification, account.institution = teacher_details(sent)
+        qualification, institution = teacher_details(sent)
+        if institution != account.institution:  # an admin approved the card against the old one
+            Verification.query.filter_by(user_id=uid, method="id_card").delete()
+        account.qualification, account.institution = qualification, institution
         offers = sent.get("offers_discount")  # left as it was when not sent
         if offers is not None:
             if not isinstance(offers, bool):
