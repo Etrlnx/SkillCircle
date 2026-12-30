@@ -1,6 +1,6 @@
 # SkillCircle — MVP demo script
 
-About 10 minutes, from a fresh clone to every MVP feature. Needs Python 3.10+ and Node 20+.
+About 10 minutes, from a fresh clone to every MVP feature. Needs Python 3.10+ and Node 24.15+ (or 22.22+).
 The demo uses its own throwaway SQLite file, so it can't touch your real database.
 
 ## 1. Set up (once)
@@ -58,12 +58,12 @@ menu (tick Hindi or Tamil on the profile first).
 
 ## 4. Pilot with classmates (not done yet: needs real, consenting people)
 
-- [ ] Decide the starter credits (README "Data strategy": 3 blocks about a fifth of synthetic bookings, 6 blocks few).
+- [ ] Decide the starter credits (README "Results so far": 3 blocks about a fifth of synthetic bookings, 6 blocks few).
 - [ ] Have a person review the questions on the Review page; don't use `--approve`.
 - [ ] Set `SECRET_KEY`, never `--debug`, and never the demo database.
       To put it online, follow [CONTRIBUTING.md](CONTRIBUTING.md#deploying).
-- [ ] Tell people what is stored and who sees it (README "Trust and safety"), that there is no email
-      verification yet, and how to ask for their data to be deleted (by hand for now).
+- [ ] Set up a mail server (`SMTP_HOST`), or sign-ups aren't checked and passwords can't be reset by email.
+- [ ] Point people to the Privacy page (`/privacy`): what is stored, who sees it, and deleting their account.
 - [ ] Recruit a handful who can teach different things, with overlapping free times.
 - [ ] Run `form-cycles` weekly; check the Admin page for reports and unsettled sessions.
 - [ ] Back up the database, then record the report's measures: relevant recommendations, accepted requests,

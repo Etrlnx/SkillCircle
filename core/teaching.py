@@ -1,4 +1,4 @@
-"""Teaching effectiveness (M6, README "Teaching effectiveness"): learning gain and teacher score."""
+"""Teaching effectiveness (M6, docs/RULES.md "Teaching effectiveness"): learning gain and teacher score."""
 
 MIN_SESSIONS = 3       # fewer quizzed sessions than this say too little to show a score
 DEFAULT_SCORE = 0.5    # the score until then

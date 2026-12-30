@@ -1,4 +1,4 @@
-"""Tiered pricing for sessions with a teacher account (README "Pricing"). Pure logic; amounts are whole credits.
+"""Tiered pricing for sessions with a teacher account (docs/RULES.md "Pricing"). Pure logic; amounts are whole credits.
 
 price per hour = rate for the teacher's level x multiplier for the course band, no more than the cap, less the
 prerequisite discount. Quiz scores play no part.

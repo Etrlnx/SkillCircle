@@ -1,4 +1,4 @@
-"""Credit rules checked with hand-worked numbers (README "Credits and learning hours")."""
+"""Credit rules checked with hand-worked numbers (docs/RULES.md "Credits and learning hours")."""
 from core.credits import (Ledger, Session, expected_hours, gini, is_stuck, multiplier, swap_is_free,
                           warning_sessions)
 

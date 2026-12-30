@@ -1,4 +1,4 @@
-"""Exchange cycles (M8, README "Group exchange"): find 2- and 3-person cycles and pick them greedily.
+"""Exchange cycles (M8, docs/RULES.md "Group exchange"): find 2- and 3-person cycles and pick them greedily.
 
 Pure logic. An edge (teacher, learner) -> match score means the teacher can teach the learner something
 they want; the caller applies the hard filters.

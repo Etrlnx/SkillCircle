@@ -1,4 +1,4 @@
-"""Study plan rules (README "AI tools"): hours for each step, the date to finish it by, and whether the
+"""Study plan rules (docs/RULES.md "AI tools"): hours for each step, the date to finish it by, and whether the
 target date is reachable. SkillTree.learning_path gives the steps, prerequisites first. Pure logic.
 """
 import math

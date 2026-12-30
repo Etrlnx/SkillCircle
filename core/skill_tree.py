@@ -1,4 +1,4 @@
-"""Skill tree rules (README "Profiles and skill tree").
+"""Skill tree rules (docs/RULES.md "Profiles and skill tree").
 
 Skills form a prerequisite DAG. Readiness for a skill is the learner's lowest mastery among its
 prerequisites; a skill is mastered at MASTERED. Pure logic: the app passes plain dicts in.

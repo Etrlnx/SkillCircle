@@ -1,4 +1,4 @@
-"""Credit rules for SkillCircle (README "Credits and learning hours").
+"""Credit rules for SkillCircle (docs/RULES.md "Credits and learning hours").
 
 Credits are currency: earned by teaching, spent on learning. They say nothing about skill;
 that is the teaching score. This module is pure logic with no database, so the app (M5) and
@@ -48,7 +48,7 @@ def swap_is_free(received, given, hours):
 
 
 def expected_hours(difficulty):
-    """Hours a topic is expected to take: 4 + 16 x difficulty (README "Credits and learning hours")."""
+    """Hours a topic is expected to take: 4 + 16 x difficulty (docs/RULES.md "Credits and learning hours")."""
     return EXPECTED_HOURS_BASE + EXPECTED_HOURS_PER_DIFFICULTY * difficulty
 
 

@@ -10,7 +10,7 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-**Node 20+** for the React frontend. Check with `node --version`, then run `npm install` in `frontend/`.
+**Node 24.15+** (or 22.22+) for the React frontend. Check with `node --version`, then run `npm install` in `frontend/`.
 
 **Database**: nothing to install. SQLite is built into Python; the file is `instance/skillcircle.db`
 (git-ignored), created and seeded with skills on first run. `python -m pytest` uses its own temporary files.
@@ -18,7 +18,7 @@ pip install -r requirements.txt
 ## Layout
 
 ```
-core/        pure rule logic (credits, skill tree, BKT, teaching score, matching, cycles, study plans): no Flask, no database
+core/        pure rule logic (credits, skill tree, mastery, teaching score, matching, cycles, study plans): no Flask, no database
 backend/     Flask API and database schema; calls core/ instead of re-implementing rules
 frontend/    React app (Vite)
 synthetic/   synthetic campus generator and replays of the core rules over its data
@@ -53,12 +53,15 @@ flask --app backend seed-skills          # reload synthetic/skills.json after ed
 flask --app backend import-questions     # load instance/questions.json as pending questions
 flask --app backend import-questions --approve   # testing only: skip the review
 flask --app backend promote-admin you@college.ac.in   # adds the Admin page to that account
+flask --app backend reset-code you@college.ac.in      # a password reset code, when no email is set up
 flask --app backend seed-demo            # demo accounts, on an empty throwaway database (DEMO.md)
 ```
 
 Environment variables: `SECRET_KEY` (set it outside development, or logins reset on restart),
 `DATABASE_URL`, `ALLOWED_EMAIL_SUFFIXES` (default empty: any domain; e.g. `.ac.in,.edu.in,.edu`),
-`SESSION_COOKIE_SECURE` (`1` on a public server).
+`SESSION_COOKIE_SECURE` (`1` on a public server), and `SMTP_HOST`, `SMTP_PORT` (default 587), `SMTP_USER`,
+`SMTP_PASSWORD`, `SMTP_FROM` for the mail server. Setting `SMTP_HOST` turns on the email check at sign-up and
+password resets by email.
 
 The quiz generator and the study plan's activity text call a local model through
 [Ollama](https://ollama.com), then Groq if that fails, then Gemini. Put the keys for the last two in a
@@ -93,7 +96,8 @@ The machine must be on and awake, or the site is down.
 ```
 
    To use Groq and Gemini on the site, set `GROQ_API_KEY` and `GEMINI_API_KEY` the same way, since
-   `waitress-serve` does not read `.env`.
+   `waitress-serve` does not read `.env`. The same goes for the `SMTP_` variables, without which sign-ups aren't
+   checked and nobody can reset a password by themselves.
 
 5. Start the server with `.\serve`. Never expose `flask run`, and never use `--debug`: its debugger runs any
    code a visitor types. Development uses port 5001, so it can't end up behind the tunnel.
@@ -104,17 +108,18 @@ The machine must be on and awake, or the site is down.
 
 The two `--trusted-proxy` options in `serve.ps1` make the rate limits see each visitor's address instead of
 the tunnel's.
-Run one server process: the limits are counted in memory.
+Run one server process: the limits are counted in memory, and its background thread (`backend/upkeep.py`) writes
+reminders and settles overdue sessions. A `GET` must never write to the database: put such work there.
 
 ## Conventions
 
 1. **Docstrings.** Every module and every public function has one: what it does and, for a rule,
-   where the number comes from (README section). `tools/build_index.py` collects them into
+   where the number comes from (docs/RULES.md section). `tools/build_index.py` collects them into
    `index.json`, so missing docstrings make the index useless.
 2. **Comments explain why, not what.**
-3. **Constants at the top of the module**, in capitals, named after the README rule
+3. **Constants at the top of the module**, in capitals, named after the rule in docs/RULES.md
    (e.g. `WEEKLY_EARN_CAP = 10`). Never bury a tunable number inside a function.
-4. **Tests sit next to the code** as `test_<module>.py` and use plain `assert`.
+4. **Tests sit next to the code** as `test_<module>.py` and use plain `assert` (frontend: `*.test.jsx`, Vitest).
    Rules are tested with **hand-worked numbers** written in the test, so anyone can check the
    arithmetic on paper.
 5. **Rule logic stays pure**: functions take values and return values. Database and HTTP code
@@ -130,5 +135,7 @@ Run one server process: the limits are counted in memory.
 ```powershell
 python -m pytest
 python tools/build_index.py
-cd frontend; npm run build
+cd frontend; npm test; npm run build
 ```
+
+GitHub runs the same tests and build on every push (`.github/workflows/test.yml`).
