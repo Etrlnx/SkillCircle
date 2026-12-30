@@ -1,4 +1,4 @@
-"""College verification (README "College verification"): a code emailed to a college address, or an admin's look
+"""College verification (docs/RULES.md "College verification"): a code emailed to a college address, or an admin's look
 at the college ID card. Either shows membership of a college, not a qualification. It brings the starter credits,
 and a teacher account needs it to cash out.
 
@@ -8,24 +8,23 @@ them only the ID card route is offered.
 import base64
 import binascii
 import hashlib
-import os
 import secrets
-import smtplib
 from datetime import timedelta
-from email.message import EmailMessage
 from pathlib import Path
 
 from flask import Blueprint, abort, current_app, g, jsonify, send_file
 
+from core.credits import STARTER_CREDITS
+
 from .auth import EMAIL_RE, MAX_EMAIL, admin_required, json_body, login_required
 from .ledger import give_starter_credits, starter_due
-from .limits import DAY, HOUR, limit
+from .limits import CODE_SENDS, limit
+from .mail import FAILURES, mail_ready, send_mail
 from .models import EmailCode, IdRequest, StudentProfile, Teacher, Verification, db, locked, utc_now
 
 bp = Blueprint("verification", __name__, url_prefix="/api")
 
 CODE_LIFE, CODE_TRIES = timedelta(minutes=10), 5
-CODE_SENDS = ((3, HOUR), (10, DAY))  # per account, and again per address so nobody can be mail-bombed
 MAX_IMAGE = 700_000  # bytes; the browser shrinks the photo first, and the request limit is 1 MB
 IMAGES = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG": "image/png"}
 
@@ -36,24 +35,22 @@ def domains():
 
 
 def email_ready():
-    return bool(domains() and os.environ.get("SMTP_HOST"))
+    return bool(domains() and mail_ready())
 
 
 def send_code(address, code):
-    message = EmailMessage()
-    message["Subject"], message["To"] = "Your SkillCircle code", address
-    message["From"] = os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER", "")
-    message.set_content(f"Your SkillCircle verification code is {code}. It works for 10 minutes.\n"
-                        "If you did not ask for it, ignore this message.")
-    with smtplib.SMTP(os.environ["SMTP_HOST"], int(os.environ.get("SMTP_PORT", 587)), timeout=15) as server:
-        server.starttls()
-        if os.environ.get("SMTP_USER"):
-            server.login(os.environ["SMTP_USER"], os.environ.get("SMTP_PASSWORD", ""))
-        server.send_message(message)
+    send_mail(address, "Your SkillCircle code",
+              f"Your SkillCircle verification code is {code}. It works for 10 minutes.\n"
+              "If you did not ask for it, ignore this message.")
 
 
 def hashed(code):
     return hashlib.sha256(code.encode()).hexdigest()
+
+
+def spent(proof):
+    """What stays of a deleted account's proof: enough to recognise it, not to read it."""
+    return "deleted:" + hashed(proof)
 
 
 def image_path(user_id):
@@ -69,7 +66,9 @@ def verify(user_id, method, proof):
     if Verification.query.filter_by(proof=proof).first():
         abort(409, "that college address or ID number already verifies another account")
     db.session.add(Verification(user_id=user_id, method=method, proof=proof))
-    give_starter_credits(user_id)
+    # someone who deleted their account and came back had their starter credits the first time
+    returning = Verification.query.filter_by(proof=spent(proof)).first() is not None
+    give_starter_credits(user_id, 0 if returning else STARTER_CREDITS)
 
 
 def drop_request(user_id):
@@ -103,7 +102,7 @@ def request_code():
     code = f"{secrets.randbelow(1_000_000):06d}"
     try:
         send_code(address, code)
-    except (OSError, smtplib.SMTPException) as e:
+    except FAILURES as e:
         current_app.logger.warning("verification email failed: %s", type(e).__name__)
         abort(502, "the email could not be sent: try again later")
     db.session.merge(EmailCode(user_id=g.user.id, email=address, code_hash=hashed(code),

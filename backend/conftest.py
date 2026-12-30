@@ -11,6 +11,7 @@ def no_cloud_keys(monkeypatch):
     """Tests must never call an API, even on a machine that has the keys set."""
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("SMTP_HOST", raising=False)  # nor send email
 
 
 @pytest.fixture(autouse=True)

@@ -3,7 +3,7 @@ import base64
 
 import pytest
 
-from backend import verification
+from backend import auth, verification
 from backend.models import User, db
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 from backend.test_teachers import TEACHER
@@ -16,6 +16,7 @@ def mail(app, tmp_path, monkeypatch):
     sent = []
     app.config.update(COLLEGE_EMAIL_DOMAINS="college.edu", ID_CARD_DIR=str(tmp_path / "cards"))
     monkeypatch.setenv("SMTP_HOST", "mail.invalid")
+    monkeypatch.setattr(auth, "mail_ready", lambda: False)  # the email check at sign-up is in test_accounts.py
     monkeypatch.setattr(verification, "send_code", lambda address, code: sent.append((address, code)))
     return sent
 

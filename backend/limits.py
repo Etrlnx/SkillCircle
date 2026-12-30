@@ -1,4 +1,4 @@
-"""Rate limits on logins, sign-ups and study plans (README "Trust and safety")."""
+"""Rate limits on logins, sign-ups and study plans (docs/RULES.md "Trust and safety")."""
 from threading import Lock
 from time import monotonic
 
@@ -8,6 +8,7 @@ MINUTE, HOUR, DAY = 60, 3600, 86400
 # each rule is (uses, seconds)
 FAILED_LOGINS = ((5, 15 * MINUTE),)   # per email and IP address together
 SIGNUPS = ((20, HOUR),)               # per IP address, which campus Wi-Fi may share
+CODE_SENDS = ((3, HOUR), (10, DAY))   # per account, and again per address so nobody can be mail-bombed
 PLAN_BUILDS = ((5, HOUR), (20, DAY))  # per student: each can be a slow LLM call on this machine's GPU
 AI_PLAN_CALLS = ((200, DAY),)         # whole site: caps the bill however many accounts there are
 MAX_KEYS = 10_000                     # past this, keys unused for a day are forgotten
@@ -54,6 +55,11 @@ def take(key, rules):
 def give_back(key):
     """Limiter.give_back on the running app's counts."""
     current_app.extensions["limiter"].give_back(key)
+
+
+def forget(key):
+    """Drop every counted use of key on the running app."""
+    current_app.extensions["limiter"].hits.pop(key, None)
 
 
 def limit(key, rules, message):

@@ -1,4 +1,4 @@
-"""Database schema for the SkillCircle MVP (README "Database").
+"""Database schema for the SkillCircle MVP.
 
 SQLite through SQLAlchemy. Every MVP table is defined here, so the schema is reviewed in one place.
 """
@@ -49,6 +49,34 @@ class User(db.Model):
     __table_args__ = (one_of("role", ROLES),)
 
 
+class Suspension(db.Model):
+    """Present while an admin keeps this account out."""
+    __tablename__ = "suspensions"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    reason = db.Column(db.Text, nullable=False)
+    admin_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
+    at = db.Column(db.DateTime, nullable=False, default=now)
+
+
+class UnconfirmedEmail(db.Model):
+    """Present until a new account proves its email address. Accounts from before the check have no row, so they
+    carry on as they were."""
+    __tablename__ = "unconfirmed_emails"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+
+
+class AccountCode(db.Model):
+    """The code last sent to an account's own address for one purpose, stored hashed. (EmailCode is for a college
+    address.)"""
+    __tablename__ = "account_codes"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    purpose = db.Column(db.String(10), primary_key=True)
+    code_hash = db.Column(db.String(64), nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    tries = db.Column(db.Integer, nullable=False, default=0)
+    __table_args__ = (one_of("purpose", ("confirm", "reset")),)
+
+
 class Teacher(db.Model):
     """A teacher account: a row means the user signed up on the teacher page. Nothing in it is verified. A table
     of its own, as there are no migrations to add a role."""
@@ -58,20 +86,26 @@ class Teacher(db.Model):
     institution = db.Column(db.String(100), nullable=False, default="")
 
 
+def accounts_of(user_ids):
+    """{user id: what others may see of a teacher account}, students left out. college_verified covers membership of
+    a college only, never the qualification."""
+    proofs = {v.user_id: v for v in Verification.query.filter(Verification.user_id.in_(user_ids))}
+    return {t.user_id: dict(qualification=t.qualification, institution=t.institution,
+                            college_verified=t.user_id in proofs,
+                            college_domain=proofs[t.user_id].proof.split("@")[1]
+                            if t.user_id in proofs and proofs[t.user_id].method == "email" else "")
+            for t in Teacher.query.filter(Teacher.user_id.in_(user_ids))}
+
+
 def account_of(user_id):
-    """What others may see of a teacher account, or None for a student. college_verified covers membership of a
-    college only, never the qualification."""
-    t = db.session.get(Teacher, user_id)
-    if t is None:
-        return None
-    proof = db.session.get(Verification, user_id)
-    return dict(qualification=t.qualification, institution=t.institution, college_verified=proof is not None,
-                college_domain=proof.proof.split("@")[1] if proof and proof.method == "email" else "")
+    """accounts_of for one person: None for a student."""
+    return accounts_of([user_id]).get(user_id)
 
 
 class Verification(db.Model):
     """A teacher account shown to belong to a college. `proof` is the college address or the ID card number,
-    unique so that one of either verifies one account."""
+    unique so that one of either verifies one account.
+    A deleted account keeps only its hash (verification.py spent)."""
     __tablename__ = "verifications"
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     method = db.Column(db.String(10), nullable=False)
@@ -264,10 +298,16 @@ class TeachingQuiz(db.Model):
     passed = db.Column(db.Boolean)  # no value until it is answered; a void attempt never gets one
 
 
+def teaching_passes(user_ids):
+    """The (user, skill) pairs of these people with a passed teaching test."""
+    rows = (db.session.query(Quiz.user_id, Quiz.skill_id).join(TeachingQuiz, TeachingQuiz.quiz_id == Quiz.id)
+            .filter(Quiz.user_id.in_(user_ids), TeachingQuiz.passed))
+    return {(user_id, skill_id) for user_id, skill_id in rows}
+
+
 def passed_teaching(user_id, skill_id):
     """Whether the user has passed the teaching test for this skill."""
-    return db.session.query(TeachingQuiz.quiz_id).join(Quiz, Quiz.id == TeachingQuiz.quiz_id).filter(
-        Quiz.user_id == user_id, Quiz.skill_id == skill_id, TeachingQuiz.passed).first() is not None
+    return (user_id, skill_id) in teaching_passes([user_id])
 
 
 def grant_teaching_pass(user_id, skill_id):
@@ -293,7 +333,7 @@ class UnifiedQuiz(db.Model):
 
 
 class Mastery(db.Model):
-    """BKT estimate P(user knows skill). No row means 0."""
+    """Estimated share of the skill the user knows. No row means 0."""
     __tablename__ = "mastery"
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), primary_key=True)
