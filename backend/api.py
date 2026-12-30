@@ -8,8 +8,8 @@ from core.mastery import apply_cap
 from core.skill_tree import MASTERED, SkillTree
 
 from .auth import admin_required, json_body, login_required, teacher_details
-from .models import (LANGUAGES, Availability, LearningGoal, Mastery, SharedStreak, Skill, SkillOffered,
-                     SkillPrerequisite, StudentProfile, Teacher, TeacherLevel, DiscountOffer, UserLanguage, Verification, account_of, db,
+from .models import (LANGUAGES, Availability, LearningGoal, Mastery, Skill, SkillOffered,
+                     SkillPrerequisite, StudentProfile, Teacher, UserLanguage, Verification, account_of, db,
                      teaching_passes)
 
 bp = Blueprint("api", __name__, url_prefix="/api")
@@ -91,9 +91,8 @@ def own_account(uid):
     account = account_of(uid)
     if account is None:
         return None
-    level = db.session.get(TeacherLevel, uid)
-    return dict(account, level=level.level if level else 1,
-                offers_discount=db.session.get(DiscountOffer, uid) is not None)
+    teacher = db.session.get(Teacher, uid)
+    return dict(account, level=teacher.level, offers_discount=teacher.offers_discount)
 
 
 @bp.get("/profile")
@@ -109,7 +108,7 @@ def get_profile():
         teacher=own_account(uid),
         name=profile.name,
         education_level=profile.education_level,
-        show_streak=db.session.get(SharedStreak, uid) is not None,
+        show_streak=g.user.show_streak,
         languages=[dict(language=l.language) for l in UserLanguage.query.filter_by(user_id=uid)],
         availability=sorted([a.day, a.hour] for a in Availability.query.filter_by(user_id=uid)),
         offered=[dict(skill=o.skill_id, reported_level=o.reported_level) for o in SkillOffered.query.filter_by(user_id=uid)],
@@ -158,15 +157,11 @@ def update_profile():
         if offers is not None:
             if not isinstance(offers, bool):
                 abort(400, "offers_discount must be true or false")
-            DiscountOffer.query.filter_by(user_id=uid).delete()
-            if offers:
-                db.session.add(DiscountOffer(user_id=uid))
+            account.offers_discount = offers
     profile = db.session.get(StudentProfile, uid)
     profile.name, profile.education_level = name, education
     if show_streak is not None:
-        SharedStreak.query.filter_by(user_id=uid).delete()
-        if show_streak:
-            db.session.add(SharedStreak(user_id=uid))
+        g.user.show_streak = show_streak
     UserLanguage.query.filter_by(user_id=uid).delete()
     db.session.add_all(UserLanguage(user_id=uid, language=code) for code in codes)
     Availability.query.filter_by(user_id=uid).delete()

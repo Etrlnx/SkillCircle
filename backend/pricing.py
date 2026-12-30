@@ -9,7 +9,7 @@ from core.pricing import BANDS, DEFAULTS, LEVELS, band, price_per_hour
 
 from .api import load_skills, mastery_of
 from .auth import admin_required, json_body
-from .models import DiscountOffer, PriceChange, Skill, StudentProfile, Teacher, TeacherLevel, db
+from .models import PriceChange, Skill, StudentProfile, Teacher, db
 
 bp = Blueprint("pricing", __name__, url_prefix="/api/admin")
 
@@ -22,7 +22,7 @@ def current_settings():
 
 def level_of(user_id):
     """The price level an admin gave this teacher. The lowest until then: a typed qualification proves nothing."""
-    row = db.session.get(TeacherLevel, user_id)
+    row = db.session.get(Teacher, user_id)
     return row.level if row else LEVELS[0]
 
 
@@ -32,20 +32,18 @@ def quotes(teacher_ids, learner_id, skill_id):
     The discount needs all of: the admin's switch, the teacher's agreement, a course with prerequisites, and a
     learner who has mastered every one of them.
     """
-    accounts = [t.user_id for t in Teacher.query.filter(Teacher.user_id.in_(teacher_ids))]
+    accounts = Teacher.query.filter(Teacher.user_id.in_(teacher_ids)).all()
     if not accounts:
         return {}
     settings, tree = current_settings(), load_skills()[1]
     difficulty = db.session.get(Skill, skill_id).difficulty
-    levels = {t.user_id: t.level for t in TeacherLevel.query.filter(TeacherLevel.user_id.in_(accounts))}
-    offering = {o.user_id for o in DiscountOffer.query.filter(DiscountOffer.user_id.in_(accounts))}
     earned = bool(settings["discount_on"] and tree.prereqs[skill_id]
                   and not tree.missing(skill_id, mastery_of(learner_id)))
     found = {}
-    for user_id in accounts:
-        level, discounted = levels.get(user_id, LEVELS[0]), earned and user_id in offering
-        found[user_id] = dict(per_hour=price_per_hour(settings, level, difficulty, discounted), level=level,
-                              band=band(difficulty), discount=settings["discount"] if discounted else 0)
+    for t in accounts:
+        discounted = earned and t.offers_discount
+        found[t.user_id] = dict(per_hour=price_per_hour(settings, t.level, difficulty, discounted), level=t.level,
+                                band=band(difficulty), discount=settings["discount"] if discounted else 0)
     return found
 
 
@@ -75,8 +73,7 @@ def pricing_json():
         settings=current_settings(),
         history=[dict(at=c.at.isoformat() + "Z", by=name(c.admin_id), settings=c.settings) for c in history],
         teachers=[dict(user_id=t.user_id, name=name(t.user_id), qualification=t.qualification,
-                       institution=t.institution, level=level_of(t.user_id),
-                       offers_discount=db.session.get(DiscountOffer, t.user_id) is not None)
+                       institution=t.institution, level=t.level, offers_discount=t.offers_discount)
                   for t in Teacher.query.order_by(Teacher.user_id)])
 
 
@@ -116,8 +113,9 @@ def set_pricing():
 @admin_required
 def set_level(user_id):
     level = number(json_body().get("level"), LEVELS[0], LEVELS[-1], "the level")
-    if db.session.get(Teacher, user_id) is None:
+    teacher = db.session.get(Teacher, user_id)
+    if teacher is None:
         abort(404, "no such teacher")
-    db.session.merge(TeacherLevel(user_id=user_id, level=level))
+    teacher.level = level
     db.session.commit()
     return pricing_json()

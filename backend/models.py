@@ -1,10 +1,13 @@
 """Database schema for the SkillCircle MVP.
 
-SQLite through SQLAlchemy. Every MVP table is defined here, so the schema is reviewed in one place.
+SQLite through SQLAlchemy. Every MVP table is defined here, so the schema is reviewed in one place. Changing a table
+that exists also needs a step in migrations.py; a new table does not.
 """
 from datetime import datetime, timezone
 
 from flask_sqlalchemy import SQLAlchemy
+
+from core.credits import UNITS_PER_CREDIT
 
 db = SQLAlchemy()
 
@@ -24,6 +27,18 @@ def utc_now():
 def one_of(column, values):
     """CHECK constraint limiting a column to a fixed set of values."""
     return db.CheckConstraint(f"{column} IN ({', '.join(repr(v) for v in values)})")
+
+
+class Credits(db.TypeDecorator):
+    """Credits in Python, stored as a whole number of 1/32 credits so that no sum can drift."""
+    impl = db.Integer
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        return None if value is None else round(value * UNITS_PER_CREDIT)
+
+    def process_result_value(self, value, dialect):
+        return None if value is None else value / UNITS_PER_CREDIT
 
 
 # ---- accounts and profiles ------------------------------------------------------------------
@@ -46,6 +61,9 @@ class User(db.Model):
     role = db.Column(db.String(10), nullable=False, default="student")
     consented_at = db.Column(db.DateTime, nullable=False)  # data-use consent given at sign-up
     created_at = db.Column(db.DateTime, nullable=False, default=now)
+    # until a new account proves its email address; accounts from before the check carry on as they were
+    email_unconfirmed = db.Column(db.Boolean, nullable=False, default=False)
+    show_streak = db.Column(db.Boolean, nullable=False, default=False)  # lets others see their activity streak
     __table_args__ = (one_of("role", ROLES),)
 
 
@@ -56,13 +74,6 @@ class Suspension(db.Model):
     reason = db.Column(db.Text, nullable=False)
     admin_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
     at = db.Column(db.DateTime, nullable=False, default=now)
-
-
-class UnconfirmedEmail(db.Model):
-    """Present until a new account proves its email address. Accounts from before the check have no row, so they
-    carry on as they were."""
-    __tablename__ = "unconfirmed_emails"
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
 
 
 class AccountCode(db.Model):
@@ -78,12 +89,13 @@ class AccountCode(db.Model):
 
 
 class Teacher(db.Model):
-    """A teacher account: a row means the user signed up on the teacher page. Nothing in it is verified. A table
-    of its own, as there are no migrations to add a role."""
+    """A teacher account: a row means the user signed up on the teacher page. Nothing in it is verified."""
     __tablename__ = "teachers"
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     qualification = db.Column(db.String(100), nullable=False)
     institution = db.Column(db.String(100), nullable=False, default="")
+    level = db.Column(db.Integer, nullable=False, default=1)  # price level: the lowest until an admin raises it
+    offers_discount = db.Column(db.Boolean, nullable=False, default=False)  # agreed to the prerequisite discount
 
 
 def accounts_of(user_ids):
@@ -134,19 +146,6 @@ class IdRequest(db.Model):
 
 # ---- pricing, in credits ---------------------------------------------------------------------
 
-class TeacherLevel(db.Model):
-    """The price level an admin gave a teacher account; the lowest level without a row."""
-    __tablename__ = "teacher_levels"
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    level = db.Column(db.Integer, nullable=False)
-
-
-class DiscountOffer(db.Model):
-    """Present when the teacher agreed to give the prerequisite discount."""
-    __tablename__ = "discount_offers"
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-
-
 class PriceChange(db.Model):
     """Every saved set of rates, never edited: the latest one is in force and the rest are the history."""
     __tablename__ = "price_changes"
@@ -177,7 +176,6 @@ class UserLanguage(db.Model):
     __tablename__ = "user_languages"
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     language = db.Column(db.String(20), primary_key=True)
-    preferred = db.Column(db.Boolean, nullable=False, default=False)  # unused; kept so existing databases still work
     __table_args__ = (one_of("language", LANGUAGES),)
 
 
@@ -189,12 +187,6 @@ class Availability(db.Model):
     day = db.Column(db.Integer, primary_key=True)
     hour = db.Column(db.Integer, primary_key=True)
     __table_args__ = (db.CheckConstraint("day BETWEEN 0 AND 6"), db.CheckConstraint("hour BETWEEN 0 AND 23"))
-
-
-class SharedStreak(db.Model):
-    """Present when the user lets others see their activity streak; hidden without a row."""
-    __tablename__ = "shared_streaks"
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
 
 
 # ---- skills ---------------------------------------------------------------------------------
@@ -238,7 +230,8 @@ class Question(db.Model):
     """Question bank. Only approved questions are used in scored quizzes."""
     __tablename__ = "question_bank"
     id = db.Column(db.Integer, primary_key=True)
-    skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False)
+    skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False, index=True)
+    subtopic = db.Column(db.String(30))  # the part of its skill it tests (synthetic/subtopics.json), if tagged
     difficulty = db.Column(db.String(10), nullable=False)
     prompt = db.Column(db.Text, nullable=False)
     options = db.Column(db.JSON, nullable=False)  # list of answer strings
@@ -251,17 +244,24 @@ class Question(db.Model):
 
 
 class Quiz(db.Model):
-    """An issued quiz and the questions it asked; answers are recorded as QuizAttempt rows."""
+    """An issued quiz and the questions it asked; answers are recorded as QuizAttempt rows. Teaching and unified
+    tests have the kind "placement"."""
     __tablename__ = "quizzes"
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False)
-    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id"))
+    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id"), index=True)
     kind = db.Column(db.String(10), nullable=False)
     question_ids = db.Column(db.JSON, nullable=False)
     created_at = db.Column(db.DateTime, nullable=False, default=now)
     submitted_at = db.Column(db.DateTime)
-    __table_args__ = (one_of("kind", ("placement", "pre", "post", "practice")),)
+    teaching = db.Column(db.Boolean, nullable=False, default=False)  # a teaching test
+    passed = db.Column(db.Boolean)  # of a teaching test, once answered; a void attempt never gets one
+    subtopics = db.Column(db.JSON(none_as_null=True))  # of a unified test: what the user says they learned
+    strikes = db.Column(db.Integer)  # in exam mode; none until the exam is started
+    away = db.Column(db.Boolean, nullable=False, default=False)  # a strike is counted and they haven't returned
+    __table_args__ = (db.Index("ix_quizzes_user_id_skill_id", "user_id", "skill_id"),
+                      one_of("kind", ("placement", "pre", "post", "practice")))
 
 
 class QuizAttempt(db.Model):
@@ -270,38 +270,17 @@ class QuizAttempt(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False)
     question_id = db.Column(db.Integer, db.ForeignKey("question_bank.id"), nullable=False)
-    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id"))
+    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id"), index=True)
     kind = db.Column(db.String(10), nullable=False)
     correct = db.Column(db.Boolean, nullable=False)
     created_at = db.Column(db.DateTime, nullable=False, default=now)
-    __table_args__ = (one_of("kind", ("placement", "pre", "post", "practice")),)
-
-
-class QuizStrikes(db.Model):
-    """Exam mode on a quiz: a row means the exam was started. A table of its own, as there are no migrations."""
-    __tablename__ = "quiz_strikes"
-    quiz_id = db.Column(db.Integer, db.ForeignKey("quizzes.id", ondelete="CASCADE"), primary_key=True)
-    strikes = db.Column(db.Integer, nullable=False, default=0)
-    away = db.Column(db.Boolean, nullable=False, default=False)  # a strike is counted and they haven't returned
-
-
-class SessionExam(db.Model):
-    """Present when the teacher turned exam mode on for a session's pre- and post-quiz; off without a row."""
-    __tablename__ = "session_exams"
-    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id", ondelete="CASCADE"), primary_key=True)
-
-
-class TeachingQuiz(db.Model):
-    """Marks a quiz as a teaching test. Its kind stays "placement", as there are no migrations to add one."""
-    __tablename__ = "teaching_quizzes"
-    quiz_id = db.Column(db.Integer, db.ForeignKey("quizzes.id", ondelete="CASCADE"), primary_key=True)
-    passed = db.Column(db.Boolean)  # no value until it is answered; a void attempt never gets one
+    __table_args__ = (db.Index("ix_quiz_attempts_user_id_skill_id", "user_id", "skill_id"),
+                      one_of("kind", ("placement", "pre", "post", "practice")))
 
 
 def teaching_passes(user_ids):
     """The (user, skill) pairs of these people with a passed teaching test."""
-    rows = (db.session.query(Quiz.user_id, Quiz.skill_id).join(TeachingQuiz, TeachingQuiz.quiz_id == Quiz.id)
-            .filter(Quiz.user_id.in_(user_ids), TeachingQuiz.passed))
+    rows = db.session.query(Quiz.user_id, Quiz.skill_id).filter(Quiz.user_id.in_(user_ids), Quiz.teaching, Quiz.passed)
     return {(user_id, skill_id) for user_id, skill_id in rows}
 
 
@@ -312,24 +291,8 @@ def passed_teaching(user_id, skill_id):
 
 def grant_teaching_pass(user_id, skill_id):
     """A passed teaching test without taking one, for demo accounts and tests. The caller commits."""
-    quiz = Quiz(user_id=user_id, skill_id=skill_id, kind="placement", question_ids=[], submitted_at=now())
-    db.session.add(quiz)
-    db.session.flush()
-    db.session.add(TeachingQuiz(quiz_id=quiz.id, passed=True))
-
-
-class QuestionSubtopic(db.Model):
-    """Which part of its skill a question tests (synthetic/subtopics.json); untagged without a row."""
-    __tablename__ = "question_subtopics"
-    question_id = db.Column(db.Integer, db.ForeignKey("question_bank.id", ondelete="CASCADE"), primary_key=True)
-    subtopic = db.Column(db.String(30), nullable=False)
-
-
-class UnifiedQuiz(db.Model):
-    """Marks a placement as a unified test over the subtopics the user says they learned."""
-    __tablename__ = "unified_quizzes"
-    quiz_id = db.Column(db.Integer, db.ForeignKey("quizzes.id", ondelete="CASCADE"), primary_key=True)
-    subtopics = db.Column(db.JSON, nullable=False)
+    db.session.add(Quiz(user_id=user_id, skill_id=skill_id, kind="placement", question_ids=[], submitted_at=now(),
+                        teaching=True, passed=True))
 
 
 class Mastery(db.Model):
@@ -347,8 +310,8 @@ class Mastery(db.Model):
 class MatchRequest(db.Model):
     __tablename__ = "match_requests"
     id = db.Column(db.Integer, primary_key=True)
-    learner_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    teacher_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    learner_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False)
     status = db.Column(db.String(10), nullable=False, default="pending")
     created_at = db.Column(db.DateTime, nullable=False, default=now)
@@ -369,7 +332,7 @@ class ExchangeCycleMember(db.Model):
     """Member user_id teaches skill_id to teaches_user_id within the cycle."""
     __tablename__ = "exchange_cycle_members"
     cycle_id = db.Column(db.Integer, db.ForeignKey("exchange_cycles.id", ondelete="CASCADE"), primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
     teaches_user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False)
     accepted = db.Column(db.Boolean, nullable=False, default=False)
@@ -378,10 +341,10 @@ class ExchangeCycleMember(db.Model):
 class LearningSession(db.Model):
     __tablename__ = "sessions"
     id = db.Column(db.Integer, primary_key=True)
-    match_request_id = db.Column(db.Integer, db.ForeignKey("match_requests.id"))
-    cycle_id = db.Column(db.Integer, db.ForeignKey("exchange_cycles.id"))
-    learner_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
-    teacher_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    match_request_id = db.Column(db.Integer, db.ForeignKey("match_requests.id"), index=True)
+    cycle_id = db.Column(db.Integer, db.ForeignKey("exchange_cycles.id"), index=True)
+    learner_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
     skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False)
     starts_at = db.Column(db.DateTime, nullable=False)
     hours = db.Column(db.Float, nullable=False)
@@ -390,19 +353,15 @@ class LearningSession(db.Model):
     status = db.Column(db.String(20), nullable=False, default="scheduled")
     learner_confirmed = db.Column(db.Boolean, nullable=False, default=False)
     teacher_confirmed = db.Column(db.Boolean, nullable=False, default=False)
+    group_id = db.Column(db.Integer, db.ForeignKey("group_sessions.id"), index=True)  # one student's seat in it
+    exam = db.Column(db.Boolean, nullable=False, default=False)  # the teacher turned exam mode on for its quizzes
+    mastery_before = db.Column(db.Float)  # the learner's, at booking (for the stuck rule)
+    mastery_after = db.Column(db.Float)   # and once settled
     __table_args__ = (one_of("mode", ("online", "in_person")),
                       one_of("status", ("scheduled", "completed", "no_show_learner", "no_show_teacher",
                                         "no_show_both", "cancelled")),
                       db.CheckConstraint("hours > 0"),
                       db.CheckConstraint("learner_id <> teacher_id"))
-
-
-class SessionMastery(db.Model):
-    """Learner's mastery when a session was booked and when it was settled (for the stuck rule)."""
-    __tablename__ = "session_mastery"
-    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id", ondelete="CASCADE"), primary_key=True)
-    before = db.Column(db.Float, nullable=False)
-    after = db.Column(db.Float)
 
 
 class SessionAnswer(db.Model):
@@ -427,10 +386,10 @@ class CreditEntry(db.Model):
     """Append-only ledger; a balance is the sum of a user's entries (core/credits.py)."""
     __tablename__ = "credit_ledger"
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    amount = db.Column(db.Float, nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    amount = db.Column("amount_32nds", Credits, nullable=False)
     reason = db.Column(db.String(10), nullable=False)
-    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id"))
+    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id"), index=True)
     created_at = db.Column(db.DateTime, nullable=False, default=now)
     __table_args__ = (one_of("reason", ("starter", "learn", "teach", "no_show", "refund",
                                         "purchase", "redeem", "bonus")),)
@@ -465,17 +424,10 @@ class GroupSession(db.Model):
     __table_args__ = (one_of("status", ("open", "running", "cancelled")),)
 
 
-class GroupSeat(db.Model):
-    """Marks a session as one student's seat in a group."""
-    __tablename__ = "group_seats"
-    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id", ondelete="CASCADE"), primary_key=True)
-    group_id = db.Column(db.Integer, db.ForeignKey("group_sessions.id", ondelete="CASCADE"), nullable=False)
-
-
 class StudyPlan(db.Model):
     __tablename__ = "study_plans"
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     goal_skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False)
     hours_per_week = db.Column(db.Float, nullable=False)
     target_date = db.Column(db.Date, nullable=False)
@@ -486,7 +438,7 @@ class StudyPlan(db.Model):
 class Notification(db.Model):
     __tablename__ = "notifications"
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     kind = db.Column(db.String(30), nullable=False)
     payload = db.Column(db.JSON, nullable=False, default=dict)
     read = db.Column(db.Boolean, nullable=False, default=False)
@@ -536,4 +488,4 @@ class Setting(db.Model):
 class Block(db.Model):
     __tablename__ = "blocks"
     blocker_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    blocked_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    blocked_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)

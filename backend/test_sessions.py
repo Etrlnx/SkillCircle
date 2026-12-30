@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from itertools import count
 
 from backend.ledger import balance
-from backend.models import (CreditEntry, LearningSession, Mastery, MatchRequest, Question, QuizAttempt, SessionMastery,
+from backend.models import (CreditEntry, LearningSession, Mastery, MatchRequest, Question, QuizAttempt,
                             User, db, grant_teaching_pass)
 from backend.sessions import finish
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
@@ -161,7 +161,7 @@ def test_stuck_learner_is_locked_until_the_weak_prerequisite_is_passed(app):
                                 starts_at=datetime(2026, 1, day), learner_confirmed=True, teacher_confirmed=True)
             db.session.add(s)
             db.session.flush()
-            db.session.add(SessionMastery(session_id=s.id, before=0.18 + 0.02 * day, after=0.20 + 0.02 * day))
+            s.mastery_before, s.mastery_after = 0.18 + 0.02 * day, 0.20 + 0.02 * day
             db.session.add(CreditEntry(user_id=a, amount=0, reason="learn", session_id=s.id))
         db.session.commit()
     topic = learner.get("/api/progress").json[0]

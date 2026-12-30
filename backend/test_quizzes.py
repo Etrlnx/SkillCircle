@@ -7,7 +7,7 @@ import pytest
 from backend import quizzes
 from backend.api import SUBTOPICS
 from backend.generator import GenerationError, generate_questions
-from backend.models import (Mastery, Question, QuestionSubtopic, Quiz, QuizAttempt, LearningSession, SessionMastery, Skill, SkillOffered, User, db,
+from backend.models import (Mastery, Question, Quiz, QuizAttempt, LearningSession, Skill, SkillOffered, User, db,
                             now)
 from backend.progress import progress_made, starting_points
 from backend.test_api import app, client, signup  # noqa: F401  (app, client are fixtures)
@@ -214,7 +214,7 @@ def test_session_quizzes_release_the_credits(app):
     assert answer(learner, post, picks(post, [RIGHT] * 5)).status_code == 200
     assert money(learner) == 1.0 and money(teacher) == 5.0           # 3 - 2; 3 + 2 x 1.0
     with app.app_context():
-        assert db.session.get(SessionMastery, sid).after == pytest.approx(0.15)
+        assert db.session.get(LearningSession, sid).mastery_after == pytest.approx(0.15)
 
 
 def test_pre_quiz_closes_when_the_session_starts(app):
@@ -441,10 +441,8 @@ def test_a_unified_test_grows_with_its_topics_and_proves_only_what_it_covers(app
         for name in topics:
             for n in range(6):
                 q = Question(skill_id="python_basics", difficulty="medium", prompt=f"{name} {n}?",
-                             options=["no", "yes"], answer_index=RIGHT, status="approved")
+                             options=["no", "yes"], answer_index=RIGHT, status="approved", subtopic=name)
                 db.session.add(q)
-                db.session.flush()
-                db.session.add(QuestionSubtopic(question_id=q.id, subtopic=name))
         db.session.commit()
     for bad in ([], ["ghost"], "types"):
         assert ask(client, "unified", skill="python_basics", subtopics=bad).status_code == 400

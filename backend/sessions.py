@@ -14,8 +14,8 @@ from .api import int_in
 from .auth import admin_required, json_body, login_required
 from .ledger import (balance, committed_credits, has_quizzes, is_refunded, is_settled, quizzes_overdue, settle,
                      starter_due)
-from .models import (CreditEntry, ExchangeCycleMember, GroupSeat, GroupSession, LearningSession, Quiz, QuizAttempt,
-                     Review, SessionAnswer, SessionExam, SessionMastery, SessionPrice, db, locked, utc_now)
+from .models import (CreditEntry, ExchangeCycleMember, GroupSession, LearningSession, Quiz, QuizAttempt,
+                     Review, SessionAnswer, SessionPrice, db, locked, utc_now)
 from .notifications import notify, notify_session
 from .progress import record_after, starting_points
 from .safety import blocked, name_of
@@ -92,8 +92,8 @@ def session_json(s):
                 learner=name_of(s.learner_id), teacher=name_of(s.teacher_id),
                 starts_at=s.starts_at.isoformat() + "Z", hours=s.hours, mode=s.mode, location=s.location,
                 status=s.status, learner_confirmed=s.learner_confirmed, teacher_confirmed=s.teacher_confirmed,
-                swap=s.cycle_id is not None, price=price_json(s), group=db.session.get(GroupSeat, s.id) is not None, quiz_scores=quiz_scores(s) if g.user.id == s.teacher_id else None, settled=is_settled(s.id), refunded=is_refunded(s.id), review=review_json(s),
-                exam=db.session.get(SessionExam, s.id) is not None, exam_locked=exam_locked(s))
+                swap=s.cycle_id is not None, price=price_json(s), group=s.group_id is not None, quiz_scores=quiz_scores(s) if g.user.id == s.teacher_id else None, settled=is_settled(s.id), refunded=is_refunded(s.id), review=review_json(s),
+                exam=s.exam, exam_locked=exam_locked(s))
 
 
 def locked_session(session_id):
@@ -111,9 +111,8 @@ def own_session(session_id):
 def give_mastery_bonus(s):
     """A bonus to a teacher account whose session took the learner to mastery, once per learner and topic.
     A refund of the session takes it back with the rest."""
-    snapshot = db.session.get(SessionMastery, s.id)
-    if (db.session.get(SessionPrice, s.id) is None or snapshot is None or snapshot.after is None
-            or not starting_points(s.learner_id, s.skill_id)[s.id] < MASTERED <= snapshot.after):
+    if (db.session.get(SessionPrice, s.id) is None or s.mastery_after is None
+            or not starting_points(s.learner_id, s.skill_id)[s.id] < MASTERED <= s.mastery_after):
         return
     given = (CreditEntry.query.filter_by(reason="bonus")
              .join(LearningSession, CreditEntry.session_id == LearningSession.id)
@@ -127,9 +126,8 @@ def finish(s, waive_quizzes=False):
 
     M4 calls this again when a post-quiz arrives after both people confirmed.
     """
-    snapshot = db.session.get(SessionMastery, s.id)
     # unquizzed sessions say nothing about mastery
-    if snapshot and snapshot.after is None and s.status == "completed" and has_quizzes(s):
+    if s.mastery_after is None and s.status == "completed" and has_quizzes(s):
         record_after(s)
     was_settled = is_settled(s.id)
     result = settle(s, waive_quizzes)
@@ -205,11 +203,10 @@ def set_location(session_id):
     if s.status != "scheduled" or s.starts_at + timedelta(hours=s.hours) <= utc_now():
         abort(409, "this session is closed")
     location = meeting_place(json_body().get("location"), s.mode)
-    seat = db.session.get(GroupSeat, s.id)
-    if seat:
+    if s.group_id:
         if g.user.id != s.teacher_id:
             abort(403, "only the host can change where a group meets")
-        move_group(db.session.get(GroupSession, seat.group_id), location)
+        move_group(db.session.get(GroupSession, s.group_id), location)
     elif location != s.location:
         s.location = location
         notify_session(s.teacher_id if g.user.id == s.learner_id else s.learner_id, "location", s)
@@ -229,11 +226,7 @@ def set_exam_mode(session_id):
         abort(400, "on must be true or false")
     if exam_locked(s):
         abort(409, "exam mode can't change once the pre-quiz is opened or the session has started")
-    row = db.session.get(SessionExam, s.id)
-    if on and row is None:
-        db.session.add(SessionExam(session_id=s.id))
-    elif not on and row is not None:
-        db.session.delete(row)
+    s.exam = on
     db.session.commit()
     return jsonify(session_json(s))
 

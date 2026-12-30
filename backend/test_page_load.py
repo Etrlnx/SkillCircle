@@ -7,7 +7,7 @@ from sqlalchemy import event
 import backend
 from backend import upkeep
 from backend.models import (CreditEntry, ExchangeCycle, ExchangeCycleMember, GroupSession, LearningGoal, LearningSession, Mastery,
-                            SharedStreak, SkillOffered, StudentProfile, StudyPlan, Teacher, User, UserLanguage, db,
+                            SkillOffered, StudentProfile, StudyPlan, Teacher, User, UserLanguage, db,
                             grant_teaching_pass, now, utc_now)
 from backend.test_api import app  # noqa: F401  (a fixture)
 from backend.test_matching import person
@@ -34,10 +34,10 @@ def add_teachers(app, count, start):
     """Teachers of every goal, half with an account, who want what the learner teaches and share their streak."""
     with app.app_context():
         for n in range(start, start + count):
-            user = User(email=f"t{n}@x.ac.in", password_hash="x", consented_at=now())
+            user = User(email=f"t{n}@x.ac.in", password_hash="x", consented_at=now(), show_streak=True)
             db.session.add(user)
             db.session.flush()
-            db.session.add_all([StudentProfile(user_id=user.id, name=f"T{n}"), SharedStreak(user_id=user.id),
+            db.session.add_all([StudentProfile(user_id=user.id, name=f"T{n}"),
                                 UserLanguage(user_id=user.id, language="english"),
                                 LearningGoal(user_id=user.id, skill_id="git", target_level=4)])
             if n % 2:

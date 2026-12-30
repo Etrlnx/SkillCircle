@@ -18,7 +18,21 @@ from sqlalchemy.schema import CreateTable
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from backend.models import TICKET_CATEGORIES, CreditEntry, Ticket  # noqa: E402
+from backend.models import TICKET_CATEGORIES, Ticket  # noqa: E402
+
+# as it was then: backend/migrations.py takes it from there
+LEDGER = """CREATE TABLE credit_ledger (
+    id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    amount FLOAT NOT NULL,
+    reason VARCHAR(10) NOT NULL,
+    session_id INTEGER,
+    created_at DATETIME NOT NULL,
+    PRIMARY KEY (id),
+    CHECK (reason IN ('starter', 'learn', 'teach', 'no_show', 'refund', 'purchase', 'redeem', 'bonus')),
+    FOREIGN KEY(user_id) REFERENCES users (id) ON DELETE CASCADE,
+    FOREIGN KEY(session_id) REFERENCES sessions (id)
+)"""
 
 
 def ddl(model):
@@ -53,9 +67,9 @@ def convert(path):
             db.execute("DROP TABLE IF EXISTS ticket_details")
             db.execute("DROP TABLE reports")
         if old_ledger:  # SQLite can't change a CHECK constraint, so the table is rebuilt
-            columns = ", ".join(c.name for c in CreditEntry.__table__.columns)
+            columns = "id, user_id, amount, reason, session_id, created_at"
             db.execute("ALTER TABLE credit_ledger RENAME TO credit_ledger_old")
-            db.execute(ddl(CreditEntry))
+            db.execute(LEDGER)
             db.execute(f"INSERT INTO credit_ledger ({columns}) SELECT {columns} FROM credit_ledger_old")
             db.execute("DROP TABLE credit_ledger_old")
             for table in {"price_changes", "session_prices"} & set(tables):

@@ -4,7 +4,7 @@ import sqlite3
 import pytest
 
 from backend import create_app
-from backend.models import Mastery, SessionMastery, db
+from backend.models import LearningSession, Mastery, db
 from backend.test_quizzes import RIGHT, WRONG, answer, ask, bank, people, picks, start, strike_out, take
 from backend.test_sessions import book
 from tools.recalculate_mastery import recalculate
@@ -30,14 +30,14 @@ def test_replaying_restores_what_the_app_worked_out(tmp_path):
     def stored():
         with app.app_context():
             return ({(m.user_id, m.skill_id): m.p_known for m in Mastery.query},
-                    {m.session_id: (m.before, m.after) for m in SessionMastery.query})
+                    {s.id: (s.mastery_before, s.mastery_after) for s in LearningSession.query})
 
     masteries, snapshots = stored()
     assert snapshots[first][1] > 0 and snapshots[second][1] is None
     with app.app_context():  # as an older formula might have left it
         db.session.get(Mastery, (a, "python_basics")).p_known = 0.2
         db.session.get(Mastery, (a, "pandas")).p_known = 0.999
-        db.session.get(SessionMastery, first).after = 0.999
+        db.session.get(LearningSession, first).mastery_after = 0.999
         db.session.commit()
     spoilt = stored()
 

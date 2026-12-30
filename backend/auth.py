@@ -19,7 +19,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from .limits import CODE_SENDS, FAILED_LOGINS, SIGNUPS, forget, give_back, limit
 from .mail import FAILURES, mail_ready, send_later, send_mail
-from .models import (AccountCode, StudentProfile, Suspension, Teacher, UnconfirmedEmail, User, UserLanguage, account_of,
+from .models import (AccountCode, StudentProfile, Suspension, Teacher, User, UserLanguage, account_of,
                      db, locked, now, utc_now)
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
@@ -70,7 +70,7 @@ def login_required(view):
     @wraps(view)
     @account_required
     def wrapper(*args, **kwargs):
-        if db.session.get(UnconfirmedEmail, g.user.id):
+        if g.user.email_unconfirmed:
             abort(403, "confirm your email address first")
         return view(*args, **kwargs)
     return wrapper
@@ -163,7 +163,7 @@ def use_code(user_id, purpose, code):
 def user_json(user):
     profile = db.session.get(StudentProfile, user.id)
     return dict(id=user.id, email=user.email, role=user.role, name=profile.name if profile else "",
-                email_confirmed=db.session.get(UnconfirmedEmail, user.id) is None,
+                email_confirmed=not user.email_unconfirmed,
                 teacher=account_of(user.id) is not None,
                 languages=[l.language for l in UserLanguage.query.filter_by(user_id=user.id)])
 
@@ -211,7 +211,7 @@ def signup():
     except IntegrityError:  # the same sign-up sent twice, both waiting for the email
         abort(409, "that email is already registered")
     if code:
-        db.session.add(UnconfirmedEmail(user_id=user.id))
+        user.email_unconfirmed = True
         save_code(user.id, "confirm", code)
     db.session.add(StudentProfile(user_id=user.id, name=name))
     if details:
@@ -260,9 +260,9 @@ def me():
 @account_required
 def confirm_email():
     """{code}: the one emailed at sign-up."""
-    if db.session.get(UnconfirmedEmail, g.user.id):
+    if g.user.email_unconfirmed:
         use_code(g.user.id, "confirm", json_body().get("code", ""))
-        UnconfirmedEmail.query.filter_by(user_id=g.user.id).delete()
+        g.user.email_unconfirmed = False
         db.session.commit()
     return jsonify(user_json(g.user))
 
@@ -270,7 +270,7 @@ def confirm_email():
 @bp.post("/confirm/resend")
 @account_required
 def resend_code():
-    if db.session.get(UnconfirmedEmail, g.user.id) is None:
+    if not g.user.email_unconfirmed:
         abort(409, "this email address is already confirmed")
     if not mail_ready():
         abort(409, "email is not set up on this site: ask an admin")
@@ -311,8 +311,8 @@ def reset_password():
     use_code(user and user.id, "reset", data.get("code", ""))
     user.password_hash = generate_password_hash(password)
     # reading the code proves the address too, so someone else's unconfirmed sign-up can't keep the owner out
-    for model in (UnconfirmedEmail, AccountCode):
-        model.query.filter_by(user_id=user.id).delete()
+    user.email_unconfirmed = False
+    AccountCode.query.filter_by(user_id=user.id).delete()
     db.session.commit()
     forget(login_key(email))  # the wrong passwords that led here
     session.clear()

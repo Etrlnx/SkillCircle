@@ -34,7 +34,7 @@ def graded_quizzes(db):
     depth = {skill: {t["id"]: t["depth"] for t in topics} for skill, topics in
              json.loads((ROOT / "synthetic" / "subtopics.json").read_text("utf-8")).items()}
     topic = defaultdict(set)
-    for question, name in db.execute("SELECT question_id, subtopic FROM question_subtopics"):
+    for question, name in db.execute("SELECT id, subtopic FROM question_bank WHERE subtopic IS NOT NULL"):
         topic[question].add(name)
     attempts = defaultdict(list)
     for user, skill, kind, session, question, correct, at in db.execute(
@@ -42,11 +42,10 @@ def graded_quizzes(db):
         attempts[user, skill, kind, session].append((datetime.fromisoformat(at), question, bool(correct)))
     quizzes = []
     for user, skill, kind, session, questions, at, unified in db.execute(
-            """SELECT q.user_id, q.skill_id, q.kind, q.session_id, q.question_ids, q.submitted_at, u.quiz_id
-               FROM quizzes q LEFT JOIN unified_quizzes u ON u.quiz_id = q.id
+            """SELECT q.user_id, q.skill_id, q.kind, q.session_id, q.question_ids, q.submitted_at, q.subtopics IS NOT NULL
+               FROM quizzes q
                WHERE q.submitted_at IS NOT NULL AND q.kind <> 'practice'
-                 AND q.id NOT IN (SELECT quiz_id FROM teaching_quizzes)
-                 AND q.id NOT IN (SELECT quiz_id FROM quiz_strikes WHERE strikes >= ?)
+                 AND NOT q.teaching AND COALESCE(q.strikes, 0) < ?
                ORDER BY q.submitted_at, q.id""", (EXAM_STRIKES,)).fetchall():
         at, asked = datetime.fromisoformat(at), set(json.loads(questions))
         found = [a for a in attempts[user, skill, kind, session]
@@ -73,8 +72,8 @@ def replay(db):
         if (user, skill) not in quizzed:
             raw[user][skill] = p
     sessions = {row[0]: row[1:] for row in db.execute(
-        """SELECT s.id, s.learner_id, s.skill_id, s.starts_at, m.before, m.after
-           FROM session_mastery m JOIN sessions s ON s.id = m.session_id""")}
+        """SELECT id, learner_id, skill_id, starts_at, mastery_before, mastery_after
+           FROM sessions WHERE mastery_before IS NOT NULL""")}
     before, after = {}, {}
     waiting = sorted((datetime.fromisoformat(starts), sid) for sid, (_, _, starts, *_) in sessions.items())
 
@@ -136,7 +135,7 @@ def recalculate(path, apply=False):
         lines = report(db, mastery)
         db.executemany("UPDATE mastery SET p_known = ? WHERE user_id = ? AND skill_id = ?",
                        [(p, *key) for key, p in mastery.items()])
-        db.executemany("UPDATE session_mastery SET before = ?, after = ? WHERE session_id = ?",
+        db.executemany("UPDATE sessions SET mastery_before = ?, mastery_after = ? WHERE id = ?",
                        [(*values, sid) for sid, values in snapshots.items()])
         db.execute("COMMIT")
     return lines, backup

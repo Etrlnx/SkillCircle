@@ -6,7 +6,7 @@ import pytest
 from backend import auth, create_app
 from backend.accounts import OWN_DATA
 from backend.mail import FAILURES
-from backend.models import (AccountCode, CreditEntry, LearningSession, Review, StudentProfile, UnconfirmedEmail, User,
+from backend.models import (AccountCode, CreditEntry, LearningSession, Review, StudentProfile, User,
                             Verification, db)
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 from backend.test_groups import host, open_group, student
@@ -267,7 +267,7 @@ def test_a_waiting_cash_out_or_being_the_last_admin_stops_deletion(app):
 def test_a_database_from_before_gains_the_tables_and_keeps_its_accounts(app, monkeypatch):
     signup(app.test_client())
     with app.app_context():
-        for table in ("suspensions", "unconfirmed_emails", "account_codes"):
+        for table in ("suspensions", "account_codes"):
             db.session.execute(db.text(f"DROP TABLE {table}"))
         db.session.commit()
     monkeypatch.setenv("SMTP_HOST", "mail.invalid")

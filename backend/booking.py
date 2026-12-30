@@ -16,7 +16,7 @@ from .api import mastery_of
 from .auth import json_body, login_required
 from .ledger import balance, committed_credits, starter_left
 from .models import (Availability, ExchangeCycle, ExchangeCycleMember, GroupSession, LearningSession, MatchRequest,
-                     SessionMastery, SessionPrice, SkillOffered, db, utc_now)
+                     SessionPrice, SkillOffered, db, utc_now)
 from .notifications import notify_session
 from .pricing import quote
 from .progress import CAMPUS_OFFSET, booking_block, confirmed_sessions
@@ -178,10 +178,10 @@ def book_session():
                   else "not enough credits")
 
     s = LearningSession(learner_id=uid, teacher_id=teacher_id, skill_id=skill_id, starts_at=starts_at,
-                        hours=float(hours), mode=mode, location=location, cycle_id=swap)
+                        hours=float(hours), mode=mode, location=location, cycle_id=swap,
+                        mastery_before=mastery_of(uid).get(skill_id, 0.0))
     db.session.add(s)
     db.session.flush()
-    db.session.add(SessionMastery(session_id=s.id, before=mastery_of(uid).get(skill_id, 0.0)))
     if price:  # locked now: later changes to rates, level or mastery leave it alone
         db.session.add(SessionPrice(session_id=s.id, level=price["level"], per_hour=price["per_hour"],
                                     total=total, discount=price["discount"]))

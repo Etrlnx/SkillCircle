@@ -148,6 +148,7 @@ skill-tree topic. Nothing outside the app is tracked.
 | Earning cap | 10 credits per week |
 | Same-pair limit | From the 4th session in 30 days between the same teacher and learner in the same direction, the multiplier is halved (whichever order they are confirmed in) |
 | Credit-eligible sessions | Hours confirmed by both, with a pre- and post-quiz. A session with no pre-quiz by its start, or no post-quiz 48 h after its end, is paid anyway but not counted in the teaching score |
+| Storage | Whole numbers of 1/32 credit, the smallest step these rules can produce, so sums are exact |
 | No-show | The absent person loses 1 credit; the other is refunded |
 | Exchange cycles | Credit-neutral: no credits move while nobody is more than 4 h ahead of what they have taught ([Matching (rule-based)](#matching-rule-based)) |
 

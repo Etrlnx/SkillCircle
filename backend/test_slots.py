@@ -6,8 +6,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from backend import create_app
+from backend.migrations import migrate
 from backend.models import db
 from backend.test_api import app  # noqa: F401  (app is a fixture)
+from backend.test_migrations import old_database
 from backend.test_sessions import book, people
 from tools.convert_slots import convert
 
@@ -61,8 +63,7 @@ def rows(path):
 
 def test_conversion_backs_up_keeps_every_free_time_and_runs_once(tmp_path):
     path = tmp_path / "old.db"
-    with closing(sqlite3.connect(path)) as old:
-        old.executescript(OLD_DATABASE)
+    old_database(path, "DROP TABLE availability;", OLD_DATABASE)
     config = dict(TESTING=True, SQLALCHEMY_DATABASE_URI=f"sqlite:///{path}")
     with pytest.raises(RuntimeError, match="convert_slots"):  # the app won't read old slots as hours
         create_app(config)
@@ -72,6 +73,7 @@ def test_conversion_backs_up_keeps_every_free_time_and_runs_once(tmp_path):
     assert rows(path) == ({(1, 0, h) for h in range(6, 12)} | {(1, 6, h) for h in range(16, 22)}
                           | {(2, 3, h) for h in range(12, 16)})
     assert convert(path) is None
+    assert migrate(path)
     converted = create_app(config)
     with converted.app_context():
         db.engine.dispose()

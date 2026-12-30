@@ -15,7 +15,7 @@ from .auth import json_body, login_required
 from .booking import clashes, slots_of, teaches, when_and_where
 from .ledger import balance, committed_credits, starter_left
 from .matching import languages_of
-from .models import (GroupSeat, GroupSession, LearningSession, SessionMastery, SessionPrice, SkillOffered, Teacher,
+from .models import (GroupSession, LearningSession, SessionPrice, SkillOffered, Teacher,
                      db, locked, utc_now)
 from .notifications import notify, notify_session
 from .pricing import seat_quote
@@ -30,8 +30,7 @@ MIN_SEATS, MAX_SEATS = 3, 8
 
 def seats_of(group_id):
     """The group's sessions that are still on, one per student."""
-    return (LearningSession.query.join(GroupSeat, GroupSeat.session_id == LearningSession.id)
-            .filter(GroupSeat.group_id == group_id, LearningSession.status != "cancelled").all())
+    return LearningSession.query.filter(LearningSession.group_id == group_id, LearningSession.status != "cancelled").all()
 
 
 def call_off(group, kind):
@@ -167,12 +166,11 @@ def join_group(group_id):
         abort(409, "not enough credits: starter credits can't pay a teacher account")
 
     s = LearningSession(learner_id=uid, teacher_id=group.teacher_id, skill_id=group.skill_id,
-                        starts_at=group.starts_at, hours=group.hours, mode=group.mode, location=group.location)
+                        starts_at=group.starts_at, hours=group.hours, mode=group.mode, location=group.location,
+                        group_id=group.id, mastery_before=mastery_of(uid).get(group.skill_id, 0.0))
     db.session.add(s)
     db.session.flush()
-    db.session.add_all([GroupSeat(session_id=s.id, group_id=group.id),
-                        SessionMastery(session_id=s.id, before=mastery_of(uid).get(group.skill_id, 0.0)),
-                        SessionPrice(session_id=s.id, level=group.level, per_hour=group.per_hour, total=total)])
+    db.session.add(SessionPrice(session_id=s.id, level=group.level, per_hour=group.per_hour, total=total))
     notify_session(group.teacher_id, "booked", s)
     db.session.commit()
     return groups_json(), 201

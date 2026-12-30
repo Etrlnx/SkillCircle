@@ -3,10 +3,13 @@ import sqlite3
 from contextlib import closing
 
 import pytest
+from werkzeug.security import generate_password_hash
 
 from backend import create_app
 from backend.models import User, db
-from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
+from backend.migrations import migrate
+from backend.test_api import app  # noqa: F401  (app is a fixture)
+from backend.test_migrations import AT, old_database
 from backend.test_sessions import book, confirm, just_ended, money, people, start, take_quizzes
 from tools.convert_tickets import convert
 
@@ -103,11 +106,11 @@ def test_the_teacher_hears_of_a_rating_once_the_session_settles(app):
 def test_converting_an_old_database_keeps_its_reports_and_credits(tmp_path):
     path = tmp_path / "old.db"
     config = dict(TESTING=True, SECRET_KEY="t", SQLALCHEMY_DATABASE_URI=f"sqlite:///{path.as_posix()}")
-    app = create_app(config)
-    client = app.test_client()
-    signup(client, "a@x.ac.in", password="correct-horse")
-    with app.app_context():
-        db.engine.dispose()
+    old_database(path, f"""
+        INSERT INTO users VALUES (1, 'a@x.ac.in', '{generate_password_hash("correct-horse")}', 'student', {AT}, {AT});
+        INSERT INTO student_profiles VALUES (1, 'Asha', '');
+        INSERT INTO credit_ledger VALUES (1, 1, 3.0, 'starter', NULL, {AT});
+    """)
     with closing(sqlite3.connect(path)) as old:  # as the tables were before tickets
         old.executescript("""
             DROP TABLE tickets;
@@ -128,6 +131,7 @@ def test_converting_an_old_database_keeps_its_reports_and_credits(tmp_path):
         create_app(config)
     assert convert(path).is_file()
     assert convert(path) is None
+    assert migrate(path)
     converted = create_app(config)
     client = converted.test_client()
     client.post("/api/auth/login", json=dict(email="a@x.ac.in", password="correct-horse"))
@@ -135,7 +139,7 @@ def test_converting_an_old_database_keeps_its_reports_and_credits(tmp_path):
     assert (ticket["reason"], ticket["reply"], ticket["priority"]) == ("Rude", "Spoken to.", "high")
     assert client.get("/api/credits").json["balance"] == 3.0
     with converted.app_context():
-        db.session.execute(db.text("INSERT INTO credit_ledger (user_id, amount, reason, created_at)"
+        db.session.execute(db.text("INSERT INTO credit_ledger (user_id, amount_32nds, reason, created_at)"
                                    " VALUES (1, 0, 'refund', '2026-12-30')"))
         db.session.rollback()
         db.engine.dispose()

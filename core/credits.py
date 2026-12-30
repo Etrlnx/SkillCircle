@@ -7,6 +7,7 @@ the synthetic replay use the same rules.
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+UNITS_PER_CREDIT = 32        # stored in 32nds: half hours x eighths (the multiplier) x the same-pair half, all exact
 STARTER_CREDITS = 3.0
 SPEND_PER_HOUR = 1.0         # a student who teaches; a teacher account has its own price (core/pricing.py)
 BUY_RUPEES, REDEEM_RUPEES = 30, 15  # one credit: bought in the shop, cashed out by a verified teacher

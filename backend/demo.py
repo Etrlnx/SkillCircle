@@ -10,7 +10,7 @@ from werkzeug.security import generate_password_hash
 
 from .ledger import give_starter_credits
 from .models import (Availability, LearningGoal, LearningSession, Mastery, MatchRequest, Question, Quiz,
-                     QuizAttempt, SessionMastery, SkillOffered, StudentProfile, User, UserLanguage, db,
+                     QuizAttempt, SkillOffered, StudentProfile, User, UserLanguage, db,
                      grant_teaching_pass, now, utc_now)
 
 MORNING, AFTERNOON, EVENING = range(6, 12), range(12, 16), range(16, 22)  # hours
@@ -55,11 +55,10 @@ def seed_demo(password=None):
     # yesterday Chitra taught Asha pandas: the post-quiz and both confirmations are left to the demo
     asha, chitra = ids["asha"], ids["chitra"]
     db.session.add(MatchRequest(learner_id=asha, teacher_id=chitra, skill_id="pandas", status="accepted"))
-    s = LearningSession(learner_id=asha, teacher_id=chitra, skill_id="pandas", hours=1.0,
+    s = LearningSession(learner_id=asha, teacher_id=chitra, skill_id="pandas", hours=1.0, mastery_before=0.0,
                         starts_at=utc_now().replace(minute=0, second=0, microsecond=0) - timedelta(days=1))
     db.session.add(s)
     db.session.flush()
-    db.session.add(SessionMastery(session_id=s.id, before=0.0))
     asked = (Question.query.filter_by(skill_id="pandas", status="approved")
              .order_by(Question.id).limit(len(PRE_QUIZ)).all())
     db.session.add(Quiz(user_id=asha, skill_id="pandas", session_id=s.id, kind="pre",

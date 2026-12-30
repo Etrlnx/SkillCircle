@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from backend import generator, plans
 from backend.generator import GenerationError, write_activities
-from backend.models import LearningSession, Mastery, SessionMastery, StudyPlan, User, db
+from backend.models import LearningSession, Mastery, StudyPlan, User, db
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 from backend.test_matching import person
 
@@ -135,7 +135,7 @@ def stuck_in_pandas(app, learner_id, teacher_id):
                                 learner_confirmed=True, teacher_confirmed=True)
             db.session.add(s)
             db.session.flush()
-            db.session.add(SessionMastery(session_id=s.id, before=0.18 + 0.02 * day, after=0.20 + 0.02 * day))
+            s.mastery_before, s.mastery_after = 0.18 + 0.02 * day, 0.20 + 0.02 * day
         db.session.commit()
 
 

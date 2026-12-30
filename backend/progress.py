@@ -14,8 +14,8 @@ from core.teaching import MIN_SESSIONS, learning_gain, teaching_score
 from .api import load_skills, mastery_of
 from .auth import login_required
 from .ledger import POST_QUIZ_GRACE, is_refunded, paid_sessions
-from .models import (CreditEntry, LearningSession, Quiz, QuizAttempt, Review, SessionMastery, SharedStreak, Skill,
-                     SkillOffered, TopicDecision, account_of, db, utc_now)
+from .models import (CreditEntry, LearningSession, Quiz, QuizAttempt, Review, Skill,
+                     SkillOffered, TopicDecision, User, account_of, db, utc_now)
 
 bp = Blueprint("progress", __name__, url_prefix="/api")
 
@@ -49,30 +49,28 @@ def streaks_of(user_ids):
 
 def shown_streaks(user_ids):
     """{user id: streak length} of those who chose to let others see it."""
-    sharing = [x.user_id for x in SharedStreak.query.filter(SharedStreak.user_id.in_(user_ids))]
+    sharing = [u.id for u in User.query.filter(User.id.in_(user_ids), User.show_streak)]
     return {user_id: weeks for user_id, (weeks, _) in streaks_of(sharing).items()}
 
 
 def starting_points(learner_id, skill_id):
     """{session id: the mastery it started from}. `before` is saved at booking, so for sessions booked together it
     is out of date: a session starts no lower than the best result of the ones before it."""
-    rows = (db.session.query(SessionMastery, LearningSession.id)
-            .join(LearningSession, LearningSession.id == SessionMastery.session_id)
-            .filter(LearningSession.learner_id == learner_id, LearningSession.skill_id == skill_id)
+    rows = (LearningSession.query.filter_by(learner_id=learner_id, skill_id=skill_id)
+            .filter(LearningSession.mastery_before.is_not(None))
             .order_by(LearningSession.starts_at, LearningSession.id))
     best, starts = 0.0, {}
-    for m, session_id in rows:
-        starts[session_id] = max(m.before, best)
-        if m.after is not None:
-            best = max(best, m.after)
+    for s in rows:
+        starts[s.id] = max(s.mastery_before, best)
+        if s.mastery_after is not None:
+            best = max(best, s.mastery_after)
     return starts
 
 
 def record_after(s):
     """Note the learner's mastery as this session left it."""
-    snapshot = db.session.get(SessionMastery, s.id)
-    if snapshot:
-        snapshot.after = mastery_of(s.learner_id).get(s.skill_id, 0.0)
+    if s.mastery_before is not None:
+        s.mastery_after = mastery_of(s.learner_id).get(s.skill_id, 0.0)
 
 
 def progress_made(s, started_from):
@@ -81,8 +79,7 @@ def progress_made(s, started_from):
         return 0.0, 0.0  # the learner did not turn up
     taken = QuizAttempt.query.filter_by(session_id=s.id, user_id=s.learner_id, kind="post").first()
     if taken:
-        m = db.session.get(SessionMastery, s.id)
-        return s.hours, None if m is None or m.after is None else m.after - started_from
+        return s.hours, None if s.mastery_after is None else s.mastery_after - started_from
     voided = Quiz.query.filter(Quiz.session_id == s.id, Quiz.kind == "post", Quiz.submitted_at.is_not(None)).first()
     late = utc_now() > s.starts_at + timedelta(hours=s.hours) + POST_QUIZ_GRACE
     return s.hours, 0.0 if voided or late else None
@@ -109,9 +106,8 @@ def topic_state(user_id, skill_id, tree, mastery):
     skill = db.session.get(Skill, skill_id)
     sessions = confirmed_sessions(learner_id=user_id, skill_id=skill_id).all()
     hours = sum(s.hours for s in sessions)
-    snapshots = [db.session.get(SessionMastery, s.id) for s in sessions]
     starts = starting_points(user_id, skill_id)
-    history = [(starts[m.session_id], m.after) for m in snapshots if m and m.after is not None]
+    history = [(starts[s.id], s.mastery_after) for s in sessions if s.mastery_after is not None]
     graduated = mastery.get(skill_id, 0.0) >= MASTERED
     stuck = not graduated and is_stuck(hours, skill.difficulty, history)
     weak = sorted(tree.missing(skill_id, mastery), key=lambda p: mastery.get(p, 0.0)) if stuck else []

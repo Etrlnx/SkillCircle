@@ -507,13 +507,13 @@ def tag_subtopics(app):
     path = ROOT / "instance" / "questions.json"
     items = json.loads(path.read_text("utf-8")) if path.exists() else []
     with app.app_context():
-        banked = {(q.skill_id, q.prompt): q.id for q in models.Question.query.all()}
+        banked = {(q.skill_id, q.prompt): q for q in models.Question.query.all()}
         for item in items:
             key = (item["skill"], item["prompt"].strip())
             if "subtopic" in item and key in banked:
-                models.db.session.merge(models.QuestionSubtopic(question_id=banked[key], subtopic=item["subtopic"]))
+                banked[key].subtopic = item["subtopic"]
         models.db.session.commit()
-        return models.QuestionSubtopic.query.count()
+        return models.Question.query.filter(models.Question.subtopic.is_not(None)).count()
 
 
 if __name__ == "__main__":

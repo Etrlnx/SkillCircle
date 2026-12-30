@@ -7,10 +7,10 @@ from flask import Blueprint, abort, g, jsonify, session
 
 from .auth import account_required, admin_required, check_own_password, json_body
 from .groups import call_off, close_small_groups
-from .models import (AccountCode, Availability, Block, DiscountOffer, EmailCode, ExchangeCycle, ExchangeCycleMember,
+from .models import (AccountCode, Availability, Block, EmailCode, ExchangeCycle, ExchangeCycleMember,
                      GroupSession, LearningGoal, LearningSession, Mastery, MatchRequest, Notification, Payout, Quiz,
-                     QuizAttempt, Review, SharedStreak, SkillOffered, StudentProfile, StudyPlan, Suspension, Teacher,
-                     TeacherLevel, Ticket, TopicDecision, UnconfirmedEmail, User, UserLanguage, Verification, db,
+                     QuizAttempt, Review, SkillOffered, StudentProfile, StudyPlan, Suspension, Teacher,
+                     Ticket, TopicDecision, User, UserLanguage, Verification, db,
                      locked, utc_now)
 from .sessions import cancel_upcoming, end_cycle
 from .verification import drop_request, spent
@@ -19,8 +19,8 @@ bp = Blueprint("accounts", __name__, url_prefix="/api")
 
 MAX_SUSPEND_REASON = 500
 # tables that are only about their user_id, emptied when the account goes
-OWN_DATA = (AccountCode, Availability, DiscountOffer, EmailCode, LearningGoal, Mastery, Notification, SharedStreak,
-            SkillOffered, StudyPlan, Teacher, TeacherLevel, UnconfirmedEmail, UserLanguage)
+OWN_DATA = (AccountCode, Availability, EmailCode, LearningGoal, Mastery, Notification, SkillOffered, StudyPlan, Teacher,
+            UserLanguage)
 
 
 def leave_everything(user_id):
@@ -68,6 +68,7 @@ def erase(user):
     profile.name, profile.education_level = "Deleted user", ""
     # without an @, nobody can sign up with this address, and no password matches an empty hash
     user.email, user.password_hash, user.role = f"deleted-{uid}", "", "student"
+    user.email_unconfirmed = user.show_streak = False
 
 
 @bp.post("/auth/delete")

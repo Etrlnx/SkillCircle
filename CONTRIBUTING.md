@@ -15,6 +15,14 @@ pip install -r requirements.txt
 **Database**: nothing to install. SQLite is built into Python; the file is `instance/skillcircle.db`
 (git-ignored), created and seeded with skills on first run. `python -m pytest` uses its own temporary files.
 
+**Changing a table**: edit `backend/models.py` and append the SQL to `MIGRATIONS` in `backend/migrations.py`; a new
+table needs no step. The app won't start on a database that is behind. Stop it and run this, which backs the file up
+first (default `instance/skillcircle.db`):
+
+```powershell
+python tools/migrate.py
+```
+
 ## Layout
 
 ```
@@ -22,7 +30,7 @@ core/        pure rule logic (credits, skill tree, mastery, teaching score, matc
 backend/     Flask API and database schema; calls core/ instead of re-implementing rules
 frontend/    React app (Vite)
 synthetic/   synthetic campus generator and replays of the core rules over its data
-tools/       repo utilities (index.json builder)
+tools/       repo utilities (index.json builder, database migration and converters)
 ```
 
 ## Running

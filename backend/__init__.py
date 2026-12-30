@@ -39,7 +39,8 @@ from .api import SUBTOPICS
 from .demo import seed_demo
 from .generator import DIFFICULTIES, clean_question
 from .limits import Limiter
-from .models import Question, QuestionSubtopic, Skill, SkillPrerequisite, User, db
+from .migrations import VERSION
+from .models import Question, Skill, SkillPrerequisite, User, db
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS_FILE = ROOT / "synthetic" / "skills.json"
@@ -84,10 +85,10 @@ def create_app(test_config=None):
     db.init_app(app)
     app.extensions["limiter"] = Limiter()
     with app.app_context():
-        # ponytail: create_all, no migrations yet; add Alembic once a deployed database needs schema changes
         check_slots_converted()
         check_tickets_converted()
-        db.create_all()
+        check_migrated()
+        db.create_all()  # the tables that are missing; changes to the others are in migrations.py
         if Skill.query.count() == 0:
             seed_skills(json.loads(SKILLS_FILE.read_text()))
 
@@ -251,6 +252,19 @@ def check_tickets_converted():
                            f"`{converter('convert_tickets.py')}`")
 
 
+def check_migrated():
+    """Refuse a database whose tables are not the ones in models.py; mark a new, empty one as up to date."""
+    if not inspect(db.engine).get_table_names():
+        db.session.execute(db.text(f"PRAGMA user_version = {VERSION}"))
+        db.session.commit()
+    version = db.session.execute(db.text("PRAGMA user_version")).scalar()
+    if version > VERSION:
+        raise RuntimeError("this database is from a newer version of the app: update the code")
+    if version < VERSION:
+        raise RuntimeError("this database is from an older version of the app: stop the app and run "
+                           f"`{converter('migrate.py')}`")
+
+
 def import_questions(items):
     """Add new questions as pending; returns how many. A question already banked (same skill and prompt)
     is skipped, so re-running is safe. One bad entry raises ValueError and nothing is written."""
@@ -273,9 +287,8 @@ def import_questions(items):
                 raise ValueError(f"question {number}: unknown subtopic")
             tags.append((banked[key], item["subtopic"]))
     db.session.add_all(new)
-    db.session.flush()
     for question, subtopic in tags:
-        db.session.merge(QuestionSubtopic(question_id=question.id, subtopic=subtopic))
+        question.subtopic = subtopic
     db.session.commit()
     return len(new)
 
