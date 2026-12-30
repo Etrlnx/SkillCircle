@@ -399,7 +399,8 @@ def test_either_person_can_add_a_meeting_link_until_the_session_ends(app):
 def test_showcase_accounts_are_labelled(app):
     learner, teacher, a, b = people(app)
     with app.app_context():
-        db.session.get(User, b).email = "tia@demo.test"
+        db.session.get(User, b).email = "aarav@college.ac.in"
+        db.session.get(User, a).email = "lee@college.ac.in"  # an ordinary account at the same domain
         db.session.commit()
     s = book(learner, b).json
     assert (s["teacher"], s["learner"]) == ("Tia (demo)", "Lee")

@@ -16,7 +16,7 @@ def test_the_demo_script_works_on_an_empty_database(app):
     people = {}
     for name in ("asha", "ben", "chitra", "dev", "esha", "admin"):
         client = people[name] = app.test_client()
-        r = client.post("/api/auth/login", json=dict(email=f"{name}@demo.test", password=password))
+        r = client.post("/api/auth/login", json=dict(email=f"{name}@college.ac.in", password=password))
         assert r.status_code == 200, r.json
     asha, ben, chitra = people["asha"], people["ben"], people["chitra"]
 

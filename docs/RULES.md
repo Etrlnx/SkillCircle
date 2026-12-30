@@ -315,7 +315,7 @@ can no longer pay.
   one account, student or teacher. Students who pass the teaching test can still teach.
 - **Staying logged in:** a login survives closing the tab or browser, and ends after 30 minutes with no
   activity or on logout. Answers picked in an open quiz are kept in the browser, so logging in again brings them back.
-- **Showcase accounts:** names of `@demo.test` accounts are shown with "(demo)" to everyone else.
+- **Showcase accounts:** names of the demo accounts (listed in `backend/safety.py`) are shown with "(demo)" to everyone else.
 - **Help tickets:** under Help, a user can open a ticket about anything: a session, another person, a site bug
   or a question. The category sets the priority: safety is urgent; lost credits or money, a session problem and a
   lost teacher are high; account and appeal tickets are medium; bugs and questions are low. A ticket about a

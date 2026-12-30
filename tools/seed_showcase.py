@@ -1,4 +1,4 @@
-"""Add eight @demo.test accounts with a lived-in history, for showing the site to a reviewer.
+"""Add eight @college.ac.in accounts with a lived-in history, for showing the site to a reviewer.
 
     python tools/seed_showcase.py              # into instance/skillcircle.db, or DATABASE_URL
     python tools/seed_showcase.py --practice   # only fill the activity calendars of accounts already there
@@ -263,7 +263,7 @@ NOTES = {"aarav": ("Build one page from scratch each evening.", "Redo the box mo
 
 def seed(app, password):
     with app.app_context():
-        if models.User.query.filter_by(email="aarav@demo.test").first():
+        if models.User.query.filter_by(email="aarav@college.ac.in").first():
             sys.exit("the demo accounts are already there: restore the backup to seed again")
     clients, ids = {}, {}
 
@@ -278,7 +278,7 @@ def seed(app, password):
     for who, (name, detail, language) in {**STUDENTS, **TEACHERS}.items():
         teacher = who in TEACHERS
         clients[who] = app.test_client()
-        body = dict(email=f"{who}@demo.test", password=password, name=name, consent=True)
+        body = dict(email=f"{who}@college.ac.in", password=password, name=name, consent=True)
         if teacher:
             body.update(teacher=True, qualification=detail, institution=INSTITUTION)
         ids[who] = call(who, "POST", "/auth/signup", body)["id"]
@@ -472,7 +472,7 @@ def practise(app):
     """Fill the eight activity calendars with practice quizzes around the lessons these accounts had together: both
     people go over the topic the day before, and the learner again two days after. Practice isn't scored, so mastery,
     credits and ratings stay as they are. A day already practised is skipped, so this can run again. Returns how many."""
-    emails = [f"{who}@demo.test" for who in (*STUDENTS, *TEACHERS)]
+    emails = [f"{who}@college.ac.in" for who in (*STUDENTS, *TEACHERS)]
     with app.app_context():
         marks = {u.id: password_mark(u) for u in models.User.query.filter(models.User.email.in_(emails))}
         people = set(marks)
@@ -527,6 +527,6 @@ if __name__ == "__main__":
     password = secrets.token_urlsafe(9)
     seed(app, password)
     print("practice quizzes added:", practise(app))
-    note.write_text("".join(f"{who}@demo.test ({'teacher' if who in TEACHERS else 'student'} log in page)\n"
+    note.write_text("".join(f"{who}@college.ac.in ({'teacher' if who in TEACHERS else 'student'} log in page)\n"
                             for who in (*STUDENTS, *TEACHERS)) + f"password for all: {password}\n", "utf-8")
     print("done; logins are in", note)

@@ -37,7 +37,7 @@ def seed_demo(password=None):
     hashed = generate_password_hash(password)
     ids = {}
     for name, (slots, passed, teaches, wants) in PEOPLE.items():
-        user = User(email=f"{name}@demo.test", password_hash=hashed, consented_at=now(),
+        user = User(email=f"{name}@college.ac.in", password_hash=hashed, consented_at=now(),
                     role="admin" if name == "admin" else "student")
         db.session.add(user)
         db.session.flush()
@@ -66,4 +66,4 @@ def seed_demo(password=None):
     db.session.add_all(QuizAttempt(user_id=asha, skill_id="pandas", question_id=q.id, session_id=s.id,
                                    kind="pre", correct=right) for q, right in zip(asked, PRE_QUIZ))
     db.session.commit()
-    return [f"{name}@demo.test" for name in PEOPLE], password
+    return [f"{name}@college.ac.in" for name in PEOPLE], password

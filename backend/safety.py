@@ -16,6 +16,10 @@ from .models import (PRIORITIES, TICKET_CATEGORIES, Block, ExchangeCycle, Exchan
 bp = Blueprint("safety", __name__, url_prefix="/api")
 
 MAX_REASON = 1000
+# the accounts of demo.py and tools/seed_showcase.py, by name: ordinary people use @college.ac.in too
+DEMO_EMAILS = {f"{who}@college.ac.in" for who in (
+    "asha", "ben", "chitra", "dev", "esha", "admin",
+    "aarav", "meera", "rohan", "sana", "kavya", "arjun", "vikram", "nisha")}
 
 
 def blocks_among(user_ids):
@@ -34,7 +38,8 @@ def names_of(user_ids):
     them."""
     rows = db.session.query(User.id, User.email, StudentProfile.name).join(
         StudentProfile, StudentProfile.user_id == User.id).filter(User.id.in_(user_ids))
-    return {user_id: f"{name} (demo)" if email.endswith("@demo.test") else name for user_id, email, name in rows}
+    return {user_id: f"{name} (demo)" if email in DEMO_EMAILS or email.endswith("@demo.test") else name
+            for user_id, email, name in rows}  # @demo.test: showcase accounts from before the change
 
 
 def name_of(user_id):

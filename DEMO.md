@@ -26,7 +26,7 @@ cd frontend; npm install; npm run build; cd ..
 $env:DATABASE_URL = "sqlite:///demo.db"; flask --app backend seed-demo
 ```
 
-It prints six `@demo.test` accounts and **one password for all of them** (copy it; it isn't shown again).
+It prints six `@college.ac.in` accounts and **one password for all of them** (copy it; it isn't shown again).
 The demo accounts and the unreviewed starter questions are for this throwaway database only.
 
 ```powershell
