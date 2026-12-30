@@ -1,7 +1,7 @@
 """M7 API tests: hard filters, ranking, mutual matches and match requests."""
 from datetime import datetime
 
-from backend.models import grant_teaching_pass, CreditEntry, LearningSession, Mastery, Question, QuizAttempt, db
+from backend.models import grant_teaching_pass, CreditEntry, LearningSession, Mastery, Question, Quiz, QuizAttempt, db
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 from backend.test_sessions import DAYTIME, agree, book, confirm, money, start, take_quizzes
 
@@ -36,8 +36,8 @@ def test_matches_are_filtered_and_ranked(app):
     assert goal["skill"] == "pandas" and goal["blocked"] is None
     assert [t["teacher_id"] for t in goal["teachers"]] == [free_too, busy]   # tamil_only filtered out
     first, second = goal["teachers"]
-    # beginner, unscored (30 x .5), level fit 0 (gap 0.95): (15 + 15 + 15 + 10) / 90 = 61; no shared slot: 44
-    assert (first["score"], second["score"]) == (60, 45)
+    # beginner, no history (10 x .5 + 30 x .5), gap 0.95 (20 x .07): 20 + 1.4 + 15 + 15 + 10 = 61; no shared slot: 46
+    assert (first["score"], second["score"]) == (61, 46)
     assert first["reasons"] == ["availability", "goal_fit"]   # no sessions yet: attendance isn't a reason
     assert set(first) == {"teacher_id", "name", "account", "price", "score", "reasons", "mutual", "streak", "rating",
                           "rating_count"}
@@ -68,9 +68,9 @@ def test_teaching_score_counts_once_there_are_enough_sessions(app):
     taught(app, proven, someone)
     [goal] = learner.get("/api/matches").json
     first, second = goal["teachers"]
-    # proven: (30 x 1 + 15 + 0 + 10) / 90 = 61; new: (30 x .5 + 15 + 0 + 10) / 90 = 44
-    assert (first["teacher_id"], first["score"], second["score"]) == (proven, 60, 45)
-    assert first["reasons"] == ["teaching", "reliability"] and "teaching" not in second["reasons"]
+    # proven: 10 x 1 + 1.4 fit + 15 + 0 + 10 + 15 unrated = 51; new: 10 x .5 instead = 46
+    assert (first["teacher_id"], first["score"], second["score"]) == (proven, 51, 46)
+    assert first["reasons"] == ["reliability", "teaching"] and "teaching" not in second["reasons"]
 
 
 def test_mutual_match(app):
@@ -200,3 +200,22 @@ def test_streak_is_shared_only_on_request_and_the_dashboard_counts_sessions(app)
     assert teacher.put("/api/profile", json=body).json["show_streak"] is True  # left alone when not sent
     teacher.put("/api/profile", json=dict(body, show_streak=False))
     assert seen() == 0
+
+
+def test_activity_shows_a_session_on_both_calendars_and_counts_a_group_once(app):
+    learner, lee = person(app, "lee")
+    teacher, tee = person(app, "tee")
+    other, sam = person(app, "sam")
+    taught(app, tee, lee, sessions=1)
+    taught(app, tee, sam, sessions=1)  # the same start: two seats in one group
+    with app.app_context():
+        for s in LearningSession.query:
+            s.starts_at = datetime(2026, 1, 1, 19)  # 00:30 the next day in India
+        db.session.add(Quiz(user_id=lee, skill_id="pandas", kind="practice", question_ids=[1],
+                            submitted_at=datetime(2026, 1, 3, 6)))
+        db.session.add(Quiz(user_id=lee, skill_id="pandas", kind="practice", question_ids=[1]))  # never finished
+        db.session.commit()
+    assert learner.get("/api/activity").json == {"2026-01-02": dict(learned=1, taught=0, quizzes=0),
+                                                 "2026-01-03": dict(learned=0, taught=0, quizzes=1)}
+    assert teacher.get("/api/activity").json == {"2026-01-02": dict(learned=0, taught=1, quizzes=0)}
+    assert app.test_client().get("/api/activity").status_code == 401

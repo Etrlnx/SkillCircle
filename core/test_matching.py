@@ -21,8 +21,10 @@ def test_hard_filters():
 
 def test_factors():
     assert close(level_fit(0.9, 0.6), 1.0)                        # gap 0.3
-    assert close(level_fit(0.95, 0.55), 2 / 3)                    # gap 0.4: 1 - 0.1 / 0.3
-    assert level_fit(0.95, 0.15) == 0.0                           # gap 0.8, clipped
+    assert close(level_fit(0.85, 0.65), 2 / 3)                    # gap 0.2: 0.2 / 0.3
+    assert close(level_fit(0.95, 0.15), 2 / 7)                    # gap 0.8: (1 - 0.8) / 0.7
+    assert level_fit(0.9, 0.0) > level_fit(0.99, 0.0) > 0         # still tells teachers apart for a beginner
+    assert level_fit(1.0, 0.0) == level_fit(0.9, 0.9) == 0.0
     assert reliability(3, 4) == 0.75 and reliability(0, 0) == 1.0
     slots = {(0, 0), (0, 1), (1, 0), (1, 1)}
     assert availability_overlap(slots, {(0, 0), (1, 1), (6, 2)}) == 0.5    # 2 of the learner's 4
@@ -40,10 +42,13 @@ def test_teaching_factor_and_weights():
     assert close(teaching_factor(0.2, True), 0.6) and teaching_factor(-1, True) == 0.0
     assert teaching_factor(0.5, False) == 0.5                     # 0.5 is only core/teaching.py's placeholder
     factors = dict(teaching=0.6, level_fit=2 / 3, reliability=0.75, availability=0.5, goal_fit=1.0)
-    # beginner: (30 x .6 + 42.083) / 90; continuing: (15 x .6 + 53.75) / 90
-    assert close(match_score(factors, beginner=True), 66.76)
-    assert close(match_score(factors, beginner=False), 69.72)
-    assert top_reasons(factors, beginner=True) == ["teaching", "level_fit"]        # 18, 13.33
+    # beginner: (10 x .6 + 42.083) / 70; continuing: (10 x .6 + 53.75) / 85
+    assert close(match_score(factors, beginner=True), 68.69)
+    assert close(match_score(factors, beginner=False), 70.29)
+    rated = dict(factors, rating=0.75)
+    # beginner: (48.083 + 30 x .75) / 100
+    assert close(match_score(rated, beginner=True), 70.58)
+    assert top_reasons(rated, beginner=True) == ["rating", "level_fit"]            # 22.5, 13.33
 
 
 def test_score_and_reasons():

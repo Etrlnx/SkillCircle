@@ -2,7 +2,7 @@
 
 Only what the other test files don't already do: nobody is given mastery, questions or requests behind the
 API's back (except in the ranking test, which needs exact levels). Where the report and the app differ, the
-app is tested as built: the tutor marketplace and tutor search don't exist (README "Future scope"), there is
+app is tested as built: tutor search doesn't exist (README "Future scope"), there is
 no preferred language, and subject and language are hard filters rather than the report's 40% and 15% weights.
 """
 from backend.models import Question, QuizAttempt, db
@@ -149,6 +149,6 @@ def test_ranking_follows_level_and_goal(app):
         db.session.add(Mastery(user_id=a, skill_id="python_basics", p_known=0.95))
         db.session.commit()
     [goal] = lee.get("/api/matches").json
-    # beginner: (15 teaching + 20 x fit + 15 + 15 + 10 x goal) / 90, gaps 0.37 and 0.31 from 0.3
-    # far: 15 + 15.3 + 30 + 10 = 70.3 -> 78;  near: 15 + 19.3 + 30 + 0 = 64.3 -> 71
-    assert [(t["teacher_id"], t["score"]) for t in goal["teachers"]] == [(far, 75), (near, 69)]
+    # beginner: 5 teaching + 20 x fit + 15 + 15 + 10 x goal + 15 rating, gaps 0.37 and 0.31
+    # far: 5 + 18 + 30 + 10 + 15 = 78;  near: 5 + 19.7 + 30 + 0 + 15 = 69.7
+    assert [(t["teacher_id"], t["score"]) for t in goal["teachers"]] == [(far, 78), (near, 70)]

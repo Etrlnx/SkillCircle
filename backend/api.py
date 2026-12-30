@@ -4,13 +4,13 @@ from pathlib import Path
 
 from flask import Blueprint, abort, g, jsonify
 
-from core.bkt import apply_cap
+from core.mastery import apply_cap
 from core.skill_tree import MASTERED, SkillTree
 
 from .auth import admin_required, json_body, login_required, teacher_details
 from .models import (LANGUAGES, Availability, LearningGoal, Mastery, SharedStreak, Skill, SkillOffered,
                      SkillPrerequisite, StudentProfile, Teacher, TeacherLevel, DiscountOffer, UserLanguage, Verification, account_of, db,
-                     passed_teaching)
+                     teaching_passes)
 
 bp = Blueprint("api", __name__, url_prefix="/api")
 
@@ -19,19 +19,29 @@ SUBTOPICS = json.loads((Path(__file__).resolve().parent.parent / "synthetic" / "
 
 
 def load_skills():
-    """All skills as dicts with their prerequisite ids, plus the SkillTree built from them."""
-    prereqs = {s.id: [] for s in Skill.query.all()}
-    for row in SkillPrerequisite.query.all():
-        prereqs[row.skill_id].append(row.prereq_id)
-    skills = [dict(id=s.id, name=s.name, domain=s.domain, difficulty=s.difficulty, prereqs=sorted(prereqs[s.id]))
-              for s in Skill.query.order_by(Skill.domain, Skill.name)]
-    return skills, SkillTree(prereqs)
+    """All skills as dicts with their prerequisite ids, plus the SkillTree built from them. Read once per request."""
+    if "skills" not in g:
+        rows = Skill.query.all()  # the tree keeps this order among equals, so study plans do too
+        prereqs = {s.id: [] for s in rows}
+        for row in SkillPrerequisite.query.all():
+            prereqs[row.skill_id].append(row.prereq_id)
+        g.skills = ([dict(id=s.id, name=s.name, domain=s.domain, difficulty=s.difficulty,
+                          prereqs=sorted(prereqs[s.id])) for s in sorted(rows, key=lambda s: (s.domain, s.name))],
+                    SkillTree(prereqs))
+    return g.skills
+
+
+def masteries_of(user_ids):
+    """{user id: effective mastery}: the stored estimates, each capped by its prerequisites."""
+    raw, tree = {user_id: {} for user_id in user_ids}, load_skills()[1]
+    for m in Mastery.query.filter(Mastery.user_id.in_(raw)):
+        raw[m.user_id][m.skill_id] = m.p_known
+    return {user_id: apply_cap(estimates, tree) for user_id, estimates in raw.items()}
 
 
 def mastery_of(user_id):
-    """Effective mastery: the stored BKT estimates, each capped by its prerequisites."""
-    raw = {m.skill_id: m.p_known for m in Mastery.query.filter_by(user_id=user_id)}
-    return apply_cap(raw, load_skills()[1])
+    """masteries_of for one person."""
+    return masteries_of([user_id])[user_id]
 
 
 def int_in(value, low, high, what):
@@ -72,6 +82,7 @@ def add_skill():
     db.session.add(Skill(id=skill_id, name=name, domain=domain, difficulty=float(difficulty)))
     db.session.add_all(SkillPrerequisite(skill_id=skill_id, prereq_id=p) for p in set(prereqs))
     db.session.commit()
+    g.pop("skills")  # read before the change
     return jsonify(id=skill_id), 201
 
 
@@ -94,7 +105,7 @@ def get_profile():
     assessed = {m.skill_id for m in Mastery.query.filter_by(user_id=uid)}
     return jsonify(
         placement_needed=sorted(listed - assessed),
-        teaching_passed=sorted(s.id for s in Skill.query.all() if passed_teaching(uid, s.id)),
+        teaching_passed=sorted(skill_id for _, skill_id in teaching_passes([uid])),
         teacher=own_account(uid),
         name=profile.name,
         education_level=profile.education_level,
@@ -169,7 +180,7 @@ def update_profile():
 def update_skills():
     """Replace the skills a user teaches (level 1-5) and wants to learn (target 3-5).
 
-    Teaching a skill needs quiz mastery and, when newly listed, a passed teaching test (README "Assessment"); the
+    Teaching a skill needs quiz mastery and, when newly listed, a passed teaching test (docs/RULES.md "Assessment"); the
     reported level is only displayed. Skills listed before the test existed can stay, but get no new requests.
     """
     data = json_body()
@@ -195,7 +206,8 @@ def update_skills():
     if unproven:
         abort(409, f"pass the quiz before teaching (prerequisites first): {', '.join(unproven)}")
     listed = {o.skill_id for o in SkillOffered.query.filter_by(user_id=uid)}
-    untested = sorted(k for k in teach.keys() - listed if not passed_teaching(uid, k))
+    passes = teaching_passes([uid])
+    untested = sorted(k for k in teach.keys() - listed if (uid, k) not in passes)
     if untested:
         abort(409, f"pass the teaching test before teaching: {', '.join(untested)}")
     SkillOffered.query.filter_by(user_id=uid).delete()

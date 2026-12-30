@@ -22,7 +22,7 @@ def test_the_demo_script_works_on_an_empty_database(app):
 
     # ben is ranked above chitra, and requests both ways make a swap
     [goal] = asha.get("/api/matches").json
-    assert [t["name"] for t in goal["teachers"]] == ["Ben", "Chitra"]
+    assert [t["name"] for t in goal["teachers"]] == ["Ben (demo)", "Chitra (demo)"]
     for learner, teacher, skill in ((asha, ben, "pandas"), (ben, asha, "sql")):
         teacher_id = teacher.get("/api/auth/me").json["id"]
         rid = learner.post("/api/match-requests", json=dict(teacher_id=teacher_id, skill=skill)).json["id"]

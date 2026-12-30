@@ -1,4 +1,4 @@
-"""Matching rules (M7, README "Matching (rule-based)"): hard filters, factors, score and reasons.
+"""Matching rules (M7, docs/RULES.md "Matching (rule-based)"): hard filters, factors, score and reasons.
 
 Pure logic. A factor left out of the dict is dropped and the other weights are rescaled, so the
 score stays 0-100 (the synthetic evaluation uses this to measure what the teaching score adds).
@@ -10,6 +10,7 @@ from core.skill_tree import MASTERED
 
 MIN_GAP = 0.2            # the teacher must be at least this far ahead of the learner
 TARGET_GAP = 0.3         # "one step ahead" scores highest
+MAX_GAP = 1.0            # level fit reaches 0 only here: most beginners are 0.6 or more behind every teacher
 BEGINNER_SHARE = 0.3     # a learner is a beginner under this share of the topic's expected hours
 TARGET_MASTERY = {3: 0.6, 4: 0.75, 5: 0.9}  # goal target level -> mastery
 NO_HISTORY_TEACHING = 0.5  # teaching factor before there is a score: the same as a gain of zero
@@ -17,8 +18,9 @@ MIN_RATINGS = 3          # a teacher's average rating is shown and counted only 
 DAY_STARTS = 4           # a day in the availability grid runs from 04:00 to 04:00 the next morning
 ONLINE_ONLY = (20, 6)    # no meeting in person from 20:00 to 06:00
 # factor: (beginner weight, continuing weight)
-WEIGHTS = {"teaching": (30, 15), "level_fit": (20, 30), "reliability": (15, 15),
-           "availability": (15, 15), "goal_fit": (10, 15), "rating": (10, 10)}
+# ratings outweigh the teaching score because they find good teachers better (synthetic/evaluate_teaching.py)
+WEIGHTS = {"teaching": (10, 10), "level_fit": (20, 30), "reliability": (15, 15),
+           "availability": (15, 15), "goal_fit": (10, 15), "rating": (30, 15)}
 
 
 def eligible(teacher_mastery, learner_mastery, teacher_languages, learner_languages):
@@ -47,9 +49,9 @@ def rating_factor(ratings):
 
 
 def level_fit(teacher_mastery, learner_mastery):
-    """1 at a mastery gap of 0.3, falling to 0 at a gap of 0 or 0.6."""
+    """1 at a mastery gap of 0.3, falling to 0 at a gap of 0 or 1."""
     gap = teacher_mastery - learner_mastery
-    return max(0.0, 1 - abs(gap - TARGET_GAP) / TARGET_GAP)
+    return max(0.0, gap / TARGET_GAP if gap < TARGET_GAP else (MAX_GAP - gap) / (MAX_GAP - TARGET_GAP))
 
 
 def reliability(attended, total):

@@ -1,7 +1,7 @@
 """Matching endpoints (M7): ranked teachers for each learning goal, and match requests.
 
 The rules are in core/matching.py. A request only records that two people agreed: booking it is in
-sessions.py. Accepted requests running both ways form a swap (a two-person ExchangeCycle): sessions booked
+booking.py. Accepted requests running both ways form a swap (a two-person ExchangeCycle): sessions booked
 under it move no credits.
 """
 from flask import Blueprint, abort, g, jsonify
@@ -10,16 +10,17 @@ from core.credits import SWAP_MAX_GAP_HOURS
 from core.matching import (MIN_RATINGS, availability_overlap, eligible, goal_fit, is_beginner, level_fit,
                            match_score, rating_factor, reliability, teaching_factor, top_reasons)
 
-from .api import mastery_of
+from .api import masteries_of, mastery_of
 from .auth import json_body, login_required
+from .booking import active_swap, free_slots
 from .models import (ExchangeCycle, ExchangeCycleMember, LearningGoal, LearningSession, MatchRequest, Skill,
-                     SkillOffered, UserLanguage, account_of, db, locked, now, passed_teaching)
+                     SkillOffered, Suspension, Teacher, UserLanguage, account_of, accounts_of, db, locked, now,
+                     teaching_passes)
 from .notifications import notify
-from .pricing import quote
-from .safety import blocked, name_of
-from .sessions import (OUTCOMES, active_swap, booking_block, cancel_upcoming, confirmed_sessions, end_cycle,
-                       ratings_of, shown_streak,
-                       slots_of, teaching_record)
+from .pricing import quotes
+from .progress import (booking_block, confirmed_sessions, ratings_of, shown_streaks, teaching_records, topics_begun)
+from .safety import blocks_among, name_of, names_of
+from .sessions import OUTCOMES, cancel_upcoming, end_cycle
 
 bp = Blueprint("matching", __name__, url_prefix="/api")
 
@@ -27,36 +28,65 @@ OPEN = ("pending", "accepted")
 ATTENDED = ("completed", "no_show_learner")  # outcomes in which the teacher turned up
 
 
-def languages_of(user_id):
-    return {l.language for l in UserLanguage.query.filter_by(user_id=user_id)}
+def languages_of(user_ids):
+    """{user id: the languages they speak}."""
+    spoken = {user_id: set() for user_id in user_ids}
+    for row in UserLanguage.query.filter(UserLanguage.user_id.in_(spoken)):
+        spoken[row.user_id].add(row.language)
+    return spoken
+
+
+def fitting(triples):
+    """The (teacher, learner, skill) triples that pass the hard filters, apart from the learner's own block
+    (booking_block). As many queries for a thousand triples as for one.
+
+    Every way of pairing two people goes through here (matches, requests, cycles, study plan peers),
+    so this is where a block keeps them apart and a suspended account is left out.
+    """
+    triples = set(triples)
+    if not triples:
+        return triples
+    people = {user_id for teacher_id, learner_id, _ in triples for user_id in (teacher_id, learner_id)}
+    apart = blocks_among(people)
+    out = {s.user_id for s in Suspension.query.filter(Suspension.user_id.in_(people))}
+    offered = {(o.user_id, o.skill_id) for o in SkillOffered.query.filter(SkillOffered.user_id.in_(people))}
+    passed = teaching_passes(people)
+    accounts = {t.user_id for t in Teacher.query.filter(Teacher.user_id.in_(people))}
+    mastery, languages = masteries_of(people), languages_of(people)
+    return {(t, l, k) for t, l, k in triples
+            if t != l and frozenset((t, l)) not in apart and not {t, l} & out
+            and (t, k) in offered and (t, k) in passed
+            # teacher accounts learn only from other teacher accounts; students may learn from either
+            and (l not in accounts or t in accounts)
+            and eligible(mastery[t].get(k, 0.0), mastery[l].get(k, 0.0), languages[t], languages[l])}
 
 
 def fits(teacher_id, learner_id, skill_id):
-    """The hard filters for one pair, apart from the learner's own block (booking_block).
-
-    Every way of pairing two people goes through here (matches, requests, cycles, study plan peers),
-    so this is where a block keeps them apart.
-    """
-    return (teacher_id != learner_id and not blocked(teacher_id, learner_id)
-            and db.session.get(SkillOffered, (teacher_id, skill_id)) is not None
-            and passed_teaching(teacher_id, skill_id)
-            # teacher accounts learn only from other teacher accounts; students may learn from either
-            and (account_of(learner_id) is None or account_of(teacher_id) is not None)
-            and eligible(mastery_of(teacher_id).get(skill_id, 0.0), mastery_of(learner_id).get(skill_id, 0.0),
-                         languages_of(teacher_id), languages_of(learner_id)))
+    """fitting for one pair and skill."""
+    return bool(fitting([(teacher_id, learner_id, skill_id)]))
 
 
-def reliability_of(teacher_id):
-    """Attendance over the sessions they were booked to teach and both sides agreed on, and how many."""
-    agreed = LearningSession.query.filter_by(teacher_id=teacher_id, learner_confirmed=True, teacher_confirmed=True)
-    statuses = [s.status for s in agreed if s.status in OUTCOMES]
-    return reliability(sum(s in ATTENDED for s in statuses), len(statuses)), len(statuses)
+def attendance_of(teacher_ids):
+    """{teacher id: (share attended, how many)} over the sessions they were booked to teach and both agreed on."""
+    statuses = {t: [] for t in teacher_ids}
+    rows = db.session.query(LearningSession.teacher_id, LearningSession.status).filter(
+        LearningSession.teacher_id.in_(statuses), LearningSession.learner_confirmed,
+        LearningSession.teacher_confirmed, LearningSession.status.in_(OUTCOMES))
+    for teacher_id, status in rows:
+        statuses[teacher_id].append(status)
+    return {t: (reliability(sum(s in ATTENDED for s in seen), len(seen)), len(seen)) for t, seen in statuses.items()}
 
 
-def mutual_skills(user_id, other_id):
-    """Skills the other person wants that this user could teach them: a mutual match if not empty."""
-    return sorted(x.skill_id for x in LearningGoal.query.filter_by(user_id=other_id)
-                  if fits(user_id, other_id, x.skill_id) and not booking_block(other_id, x.skill_id))
+def mutual_skills(user_id, other_ids):
+    """{other id: the skills they want that this user could teach them}: a mutual match if not empty."""
+    wanted = [(user_id, x.user_id, x.skill_id) for x in LearningGoal.query.filter(LearningGoal.user_id.in_(other_ids))]
+    found, begun = {other: [] for other in other_ids}, topics_begun(other_ids)
+    # ponytail: booking_block costs several queries for each person already learning the skill; batch topic_state
+    # if one teacher's matches ever hold hundreds of those
+    for _, other, skill_id in sorted(fitting(wanted)):
+        if (other, skill_id) not in begun or not booking_block(other, skill_id):
+            found[other].append(skill_id)
+    return found
 
 
 def ranked_teachers(learner_id, goal):
@@ -65,33 +95,33 @@ def ranked_teachers(learner_id, goal):
     hours = sum(s.hours for s in confirmed_sessions(learner_id=learner_id, skill_id=skill_id))
     beginner = is_beginner(hours, db.session.get(Skill, skill_id).difficulty)
     learner_mastery = mastery_of(learner_id).get(skill_id, 0.0)
-    learner_slots = slots_of(learner_id)
+    offers = SkillOffered.query.filter_by(skill_id=skill_id)
+    ids = [t for t, _, _ in fitting((offer.user_id, learner_id, skill_id) for offer in offers)]
+    # everything about all of them at once: one query each per teacher would grow with the campus
+    mastery, attendances, records = masteries_of(ids), attendance_of(ids), teaching_records(ids, skill_id)
+    all_ratings, slots, names = ratings_of(ids), free_slots([learner_id, *ids]), names_of(ids)
+    accounts, prices = accounts_of(ids), quotes(ids, learner_id, skill_id)
+    mutual, streaks = mutual_skills(learner_id, ids), shown_streaks(ids)
     teachers = []
-    # ponytail: several queries per candidate; load them in one pass if a campus makes this slow
-    for offer in SkillOffered.query.filter_by(skill_id=skill_id):
-        uid = offer.user_id
-        if not fits(uid, learner_id, skill_id):
-            continue
-        teacher_mastery = mastery_of(uid)[skill_id]
-        attendance, taught = reliability_of(uid)
-        record = teaching_record(uid, skill_id)
-        ratings = ratings_of(uid)
+    for uid in ids:
+        teacher_mastery, record, ratings = mastery[uid][skill_id], records[uid], all_ratings[uid]
+        attendance, taught = attendances[uid]
         rated = len(ratings) >= MIN_RATINGS
         factors = dict(teaching=teaching_factor(record["score"], record["scored"]),
                        level_fit=level_fit(teacher_mastery, learner_mastery), reliability=attendance,
-                       availability=availability_overlap(learner_slots, slots_of(uid)),
+                       availability=availability_overlap(slots[learner_id], slots[uid]),
                        goal_fit=goal_fit(teacher_mastery, goal.target_level), rating=rating_factor(ratings))
         # a factor with no history behind it (or learners who didn't improve) still scores, but is no reason
         unproven = {"reliability": not taught, "teaching": not (record["scored"] and record["score"] > 0),
                     "rating": not (rated and sum(ratings) / len(ratings) > 3)}
         shown = {k: v for k, v in factors.items() if not unproven.get(k)}
         # factor values stay on the server: they would reveal the teacher's mastery
-        teachers.append(dict(teacher_id=uid, name=name_of(uid), account=account_of(uid),
-                             price=quote(uid, learner_id, skill_id), score=round(match_score(factors, beginner)),
-                             reasons=top_reasons(shown, beginner), mutual=mutual_skills(learner_id, uid),
+        teachers.append(dict(teacher_id=uid, name=names[uid], account=accounts.get(uid),
+                             price=prices.get(uid), score=round(match_score(factors, beginner)),
+                             reasons=top_reasons(shown, beginner), mutual=mutual[uid],
                              rating=round(sum(ratings) / len(ratings), 1) if rated else None,
                              rating_count=len(ratings) if rated else 0,
-                             streak=shown_streak(uid)))  # 0 unless the teacher shares it
+                             streak=streaks.get(uid, 0)))  # 0 unless the teacher shares it
     return sorted(teachers, key=lambda t: (-t["score"], t["teacher_id"]))
 
 
@@ -154,7 +184,7 @@ def request_json(r):
     # mutual: what the teacher wants that the learner could teach back, whoever is looking
     return dict(id=r.id, learner_id=r.learner_id, teacher_id=r.teacher_id, skill=r.skill_id, status=r.status,
                 name=name_of(other), account=account_of(other), swap=swap_state(r), swap_gap=SWAP_MAX_GAP_HOURS,
-                mutual=mutual_skills(r.learner_id, r.teacher_id) if r.status in OPEN else [])
+                mutual=mutual_skills(r.learner_id, [r.teacher_id])[r.teacher_id] if r.status in OPEN else [])
 
 
 @bp.get("/match-requests")

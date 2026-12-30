@@ -1,4 +1,4 @@
-"""Price management and price quotes (README "Pricing"). Prices are in credits.
+"""Price management and price quotes (docs/RULES.md "Pricing"). Prices are in credits.
 
 The rules are in core/pricing.py. Only a teacher account has a price; students who teach have none. A price is
 locked when the session is booked (sessions.py).
@@ -26,21 +26,32 @@ def level_of(user_id):
     return row.level if row else LEVELS[0]
 
 
-def quote(teacher_id, learner_id, skill_id):
-    """The hourly price of this teacher for this learner and skill, or None for a teacher without an account.
+def quotes(teacher_ids, learner_id, skill_id):
+    """{teacher id: their hourly price for this learner and skill}, teachers without an account left out.
 
     The discount needs all of: the admin's switch, the teacher's agreement, a course with prerequisites, and a
     learner who has mastered every one of them.
     """
-    if db.session.get(Teacher, teacher_id) is None:
-        return None
+    accounts = [t.user_id for t in Teacher.query.filter(Teacher.user_id.in_(teacher_ids))]
+    if not accounts:
+        return {}
     settings, tree = current_settings(), load_skills()[1]
     difficulty = db.session.get(Skill, skill_id).difficulty
-    discounted = bool(settings["discount_on"] and db.session.get(DiscountOffer, teacher_id)
-                      and tree.prereqs[skill_id] and not tree.missing(skill_id, mastery_of(learner_id)))
-    level = level_of(teacher_id)
-    return dict(per_hour=price_per_hour(settings, level, difficulty, discounted), level=level, band=band(difficulty),
-                discount=settings["discount"] if discounted else 0)
+    levels = {t.user_id: t.level for t in TeacherLevel.query.filter(TeacherLevel.user_id.in_(accounts))}
+    offering = {o.user_id for o in DiscountOffer.query.filter(DiscountOffer.user_id.in_(accounts))}
+    earned = bool(settings["discount_on"] and tree.prereqs[skill_id]
+                  and not tree.missing(skill_id, mastery_of(learner_id)))
+    found = {}
+    for user_id in accounts:
+        level, discounted = levels.get(user_id, LEVELS[0]), earned and user_id in offering
+        found[user_id] = dict(per_hour=price_per_hour(settings, level, difficulty, discounted), level=level,
+                              band=band(difficulty), discount=settings["discount"] if discounted else 0)
+    return found
+
+
+def quote(teacher_id, learner_id, skill_id):
+    """quotes for one teacher: None without an account."""
+    return quotes([teacher_id], learner_id, skill_id).get(teacher_id)
 
 
 def seat_quote(teacher_id, skill_id):

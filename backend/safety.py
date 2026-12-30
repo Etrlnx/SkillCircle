@@ -1,4 +1,4 @@
-"""Help tickets and blocks (M10, M21, README "Trust and safety"), and the admin's view of tickets and users.
+"""Help tickets and blocks (M10, M21, docs/RULES.md "Trust and safety"), and the admin's view of tickets and users.
 
 A ticket is a question, a bug or a report about another person, optionally about one session. It closes with an
 admin's reply. On a ticket about a session the admin can also refund it. The URLs still say "reports".
@@ -11,21 +11,35 @@ from flask import Blueprint, abort, g, jsonify
 from .auth import admin_required, json_body, login_required
 from .ledger import is_refunded, refund
 from .models import (PRIORITIES, TICKET_CATEGORIES, Block, ExchangeCycle, ExchangeCycleMember, LearningSession,
-                     MatchRequest, SkillOffered, StudentProfile, Ticket, TopicDecision, User, db, locked, utc_now)
+                     MatchRequest, SkillOffered, StudentProfile, Suspension, Ticket, TopicDecision, User, db, locked, utc_now)
 
 bp = Blueprint("safety", __name__, url_prefix="/api")
 
 MAX_REASON = 1000
 
 
+def blocks_among(user_ids):
+    """The pairs of these people in which either has blocked the other, as frozensets."""
+    return {frozenset((b.blocker_id, b.blocked_id))
+            for b in Block.query.filter(Block.blocker_id.in_(user_ids), Block.blocked_id.in_(user_ids))}
+
+
 def blocked(user_id, other_id):
     """Whether either of the two has blocked the other."""
-    return (db.session.get(Block, (user_id, other_id)) is not None
-            or db.session.get(Block, (other_id, user_id)) is not None)
+    return bool(blocks_among((user_id, other_id)))
+
+
+def names_of(user_ids):
+    """{user id: the name others see}. Showcase accounts (tools/seed_showcase.py, demo.py) say so: nobody is behind
+    them."""
+    rows = db.session.query(User.id, User.email, StudentProfile.name).join(
+        StudentProfile, StudentProfile.user_id == User.id).filter(User.id.in_(user_ids))
+    return {user_id: f"{name} (demo)" if email.endswith("@demo.test") else name for user_id, email, name in rows}
 
 
 def name_of(user_id):
-    return db.session.get(StudentProfile, user_id).name
+    """names_of for one person."""
+    return names_of([user_id])[user_id]
 
 
 def can_see(user_id, other_id):
@@ -258,6 +272,8 @@ def list_users():
     reports = {}
     for r in Ticket.query.filter(Ticket.reported_id.is_not(None)):
         reports[r.reported_id] = reports.get(r.reported_id, 0) + 1
+    suspended = {s.user_id: s.reason for s in Suspension.query}
     return jsonify([dict(id=u.id, email=u.email, name=name_of(u.id), role=u.role,
-                         joined=u.created_at.isoformat() + "Z", reports=reports.get(u.id, 0))
-                    for u in User.query.order_by(User.id)])
+                         joined=u.created_at.isoformat() + "Z", reports=reports.get(u.id, 0),
+                         suspended=suspended.get(u.id))
+                    for u in User.query.filter(User.email.contains("@")).order_by(User.id)])  # not deleted ones
