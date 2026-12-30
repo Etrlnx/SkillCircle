@@ -130,10 +130,7 @@ function Footer() {
     : [['/', 'Home'], ['/signup', 'Sign up'], ['/login', 'Log in'], ['/teacher/signup', 'Teacher sign up'], ['/teacher/login', 'Teacher log in']]
   return (
     <footer className="footer">
-      <div>
-        <Link className="brand" to="/">SkillCircle</Link>
-        <p>{t('Learn by teaching. Peer-to-peer learning for college students.')}</p>
-      </div>
+      <Link className="brand" to="/">SkillCircle</Link>
       <nav aria-label={t('Footer')}>
         {[...links, ['/privacy', 'Privacy']].map(([to, name]) => <Link key={to} to={to}>{t(name)}</Link>)}
       </nav>

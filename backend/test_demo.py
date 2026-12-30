@@ -29,8 +29,11 @@ def test_the_demo_script_works_on_an_empty_database(app):
         swap = teacher.post(f"/api/match-requests/{rid}/accept").json["swap"]
     assert swap == "active"
 
-    # yesterday's session: post-quiz, both confirm, credits move
+    # the running session: both join and end it, post-quiz, both confirm, credits move
     [waiting] = asha.get("/api/sessions").json
+    for action in ("join", "end"):
+        for client in (asha, chitra):
+            assert client.post(f"/api/sessions/{waiting['id']}/{action}").status_code == 200
     take(app, asha, "post", session_id=waiting["id"])
     confirm(asha, waiting["id"], rating=5)
     assert confirm(chitra, waiting["id"]).json["result"] == "settled"

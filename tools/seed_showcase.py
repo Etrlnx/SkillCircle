@@ -421,7 +421,7 @@ def seed(app, password):
         at(start - timedelta(hours=1), pre)
         if kind == "await_learner":
             return
-        at(end + timedelta(minutes=15), lambda: take(learner, dict(kind="post", session_id=s["id"]), right=s["right"][1]))
+        at(end - timedelta(minutes=5), lambda: take(learner, dict(kind="post", session_id=s["id"]), right=s["right"][1]))
         at(end + timedelta(minutes=30), lambda: call(learner, "POST", f"/sessions/{s['id']}/confirm", dict(
             outcome="completed", rating=s["rating"], comment=s["comment"])))
         if kind == "done":

@@ -11,22 +11,26 @@ const METHODS = {
   bank: ['Net banking', [['Bank', 'Demo Bank']]],
 }
 
-export default function Checkout({ credits, price, busy, error, onPay, onCancel }) {
+// order: {credits, full, total, off (%), cashOut}. demo: paying changes nothing, not even the credits.
+export default function Checkout({ order, demo, busy, error, onPay, onCancel }) {
+  const { credits, full, off, cashOut } = order
   const t = useT()
   const [method, setMethod] = useState('upi')
   const heading = useRef(null)
   useEffect(() => { heading.current.focus() }, [])
-  const total = (credits * price).toLocaleString('en-IN')
+  const rupees = (n) => `₹${n.toLocaleString('en-IN')}`
+  const total = order.total.toLocaleString('en-IN')
+  const methods = Object.entries(METHODS).filter(([id]) => !cashOut || id !== 'card') // money is paid out to UPI or a bank
 
   return (
     <section className="card">
-      <h2 ref={heading} tabIndex={-1}>{t('Payment')}</h2>
-      <p className="warn">{t('Demo payment: the details are samples and no money is taken.')}</p>
+      <h2 ref={heading} tabIndex={-1}>{cashOut ? t('Cash out') : t('Payment')}</h2>
+      {!demo && <p className="warn">{t('Demo payment: the details are samples and no money is taken.')}</p>}
       <form className="checkout" onSubmit={onPay}>
         <div>
           <fieldset disabled={busy}>
-            <legend>{t('Payment method')}</legend>
-            {Object.entries(METHODS).map(([id, [name]]) => (
+            <legend>{cashOut ? t('Pay out to') : t('Payment method')}</legend>
+            {methods.map(([id, [name]]) => (
               <label key={id} className="check">
                 <input type="radio" name="method" checked={method === id} onChange={() => setMethod(id)} />
                 {t(name)}
@@ -43,11 +47,12 @@ export default function Checkout({ credits, price, busy, error, onPay, onCancel 
           <h3>{t('Order summary')}</h3>
           <dl>
             <dt>{t('Credits')}</dt><dd>{credits}</dd>
-            <dt>{t('Price per credit')}</dt><dd>₹{price}</dd>
+            <dt>{t('Price per credit')}</dt><dd>{rupees(full / credits)}</dd>
+            {off > 0 && <><dt>{t('{percent}% off', { percent: off })}</dt><dd>−{rupees(full - order.total)}</dd></>}
             <dt>{t('Total')}</dt><dd><strong>₹{total}</strong></dd>
           </dl>
           {error && <p className="error" role="alert">{t(error)}</p>}
-          <button disabled={busy}>{busy ? t('Processing…') : t('Pay ₹{total}', { total })}</button>
+          <button disabled={busy}>{busy ? t('Processing…') : t(cashOut ? 'Cash out ₹{total}' : 'Pay ₹{total}', { total })}</button>
           <button type="button" className="secondary" disabled={busy} onClick={onCancel}>{t('Cancel')}</button>
         </div>
       </form>

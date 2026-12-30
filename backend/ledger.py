@@ -7,7 +7,7 @@ from core.credits import SAME_PAIR_WINDOW_DAYS, SPEND_PER_HOUR, STARTER_CREDITS,
 
 from .models import CreditEntry, LearningSession, QuizAttempt, Review, SessionPrice, User, db, locked, utc_now
 
-POST_QUIZ_GRACE = timedelta(hours=48)  # after this a post-quiz not taken counts as missing
+SUBMIT_GRACE = timedelta(seconds=30)  # for answers sent as the post-quiz timer runs out
 
 
 def starter_due(user_id):
@@ -88,11 +88,11 @@ def has_quizzes(s):
 
 
 def quizzes_overdue(s):
-    """The quizzes can no longer be expected: no pre-quiz by the start, or no post-quiz 48 hours after the
-    end. The lesson is then paid for anyway, so skipping a quiz can't make it free."""
+    """The quizzes can no longer be expected: no pre-quiz by the start, or no post-quiz when its time ran out.
+    The lesson is then paid for anyway, so skipping a quiz can't make it free."""
     if not QuizAttempt.query.filter_by(session_id=s.id, user_id=s.learner_id, kind="pre").first():
-        return utc_now() >= s.starts_at
-    return utc_now() > s.starts_at + timedelta(hours=s.hours) + POST_QUIZ_GRACE
+        return utc_now() >= s.began_at
+    return utc_now() > s.quiz_closes_at + SUBMIT_GRACE
 
 
 def paid_sessions(**filters):

@@ -1,10 +1,9 @@
-"""Demo data for DEMO.md (M11): a few students ready to match, swap, form a cycle and finish a session.
+"""Demo data for DEMO.md (M11): a few students ready to match, swap, form a cycle and end a session.
 
 `flask --app backend seed-demo` fills an empty database. It approves the starter questions without review
 and gives every account the same password, so it is for a throwaway database only.
 """
 import secrets
-from datetime import timedelta
 
 from werkzeug.security import generate_password_hash
 
@@ -23,11 +22,11 @@ PEOPLE = {
     "esha": ((EVENING,), ["linear_algebra"], ["linear_algebra"], ["git"]),
     "admin": ((), [], [], []),
 }
-PRE_QUIZ = (True, False, False)  # asha's answers before the session that is waiting to be finished
+PRE_QUIZ = (True, False, False)  # asha's answers before the session that is running
 
 
 def seed_demo(password=None):
-    """Create the demo accounts and one past session awaiting its post-quiz; returns (emails, password).
+    """Create the demo accounts and one session that has just started, to be ended; returns (emails, password).
 
     Needs the starter questions to be in the bank already, and a database with no users.
     """
@@ -52,11 +51,11 @@ def seed_demo(password=None):
         db.session.add_all(LearningGoal(user_id=uid, skill_id=k, target_level=4) for k in wants)
         give_starter_credits(uid)
 
-    # yesterday Chitra taught Asha pandas: the post-quiz and both confirmations are left to the demo
+    # Chitra is teaching Asha pandas right now: ending it, the post-quiz and both confirmations are left to the demo
     asha, chitra = ids["asha"], ids["chitra"]
     db.session.add(MatchRequest(learner_id=asha, teacher_id=chitra, skill_id="pandas", status="accepted"))
     s = LearningSession(learner_id=asha, teacher_id=chitra, skill_id="pandas", hours=1.0, mastery_before=0.0,
-                        starts_at=utc_now().replace(minute=0, second=0, microsecond=0) - timedelta(days=1))
+                        starts_at=utc_now())
     db.session.add(s)
     db.session.flush()
     asked = (Question.query.filter_by(skill_id="pandas", status="approved")

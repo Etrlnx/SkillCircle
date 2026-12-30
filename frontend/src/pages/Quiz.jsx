@@ -70,6 +70,7 @@ export default function Quiz() {
   const away = useRef(false) // one exit counts once: nothing more until the student returns
   const started = useRef(false)
   const lastPing = useRef(Date.now())
+  const [now, setNow] = useState(Date.now())
 
   const closed = strikes >= MAX_STRIKES
   const running = !!quiz && !result && !closed && (quiz.exam ? entered : practiceExam)
@@ -83,7 +84,9 @@ export default function Quiz() {
       .then((q) => {
         setStrikes(q.strikes)
         setAnswers(JSON.parse(localStorage.getItem(draftKey(q)) ?? '{}'))
-        setQuiz(q)
+        setNow(Date.now())
+        // counted from the seconds the server gives, so a wrong device clock doesn't matter
+        setQuiz(q.seconds_left == null ? q : { ...q, deadline: Date.now() + q.seconds_left * 1000 })
       })
       .catch((err) => setError(err.message))
   }, [kind, skill, session, topics])
@@ -105,6 +108,18 @@ export default function Quiz() {
       leaveFullscreen()
     }
   }, [running])
+
+  // a post-quiz is timed: what is answered when the time runs out is sent as it is
+  const left = quiz?.deadline ? Math.max(0, Math.ceil((quiz.deadline - now) / 1000)) : null
+  const ticking = left !== null && !result && !closed
+  useEffect(() => {
+    if (!ticking) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [ticking])
+  useEffect(() => {
+    if (ticking && left === 0 && (!quiz.exam || quiz.started || entered)) send()
+  }, [ticking, left === 0])
 
   const report = (event) => api(`/quizzes/${quiz.id}/exam`, { method: 'POST', body: { event } })
 
@@ -173,8 +188,12 @@ export default function Quiz() {
 
   function submit(e) {
     e.preventDefault()
+    send()
+  }
+
+  function send() {
     working(async () => {
-      const body = { answers: quiz.questions.map((_, i) => answers[i]) }
+      const body = { answers: quiz.questions.map((_, i) => answers[i] ?? null) }
       setResult(await api(`/quizzes/${quiz.id}/answers`, { method: 'POST', body }))
       localStorage.removeItem(draftKey(quiz))
     })
@@ -186,11 +205,13 @@ export default function Quiz() {
 
   const status = t('Exam mode on · {count}/5', { count: strikes })
   // on <body>, so it stays in the corner whatever the page does; styles.css keeps a strip free for it
-  const dock = !result && !closed && (quiz.exam || kind === 'practice') && createPortal(
+  const dock = !result && !closed && (quiz.exam || kind === 'practice' || ticking) && createPortal(
     <div className="examdock">
-      {quiz.exam
-        ? <p role="status">{status}</p>
-        : (
+      {ticking && (
+        <p role="timer">{t('Time left: {time}', { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` })}</p>
+      )}
+      {quiz.exam && <p role="status">{status}</p>}
+      {kind === 'practice' && (
           <button type="button" className={practiceExam ? undefined : 'secondary'} onClick={togglePractice}>
             {practiceExam ? status : t('Exam mode off')}
           </button>

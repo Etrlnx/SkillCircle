@@ -5,8 +5,8 @@ import pytest
 
 from backend import create_app
 from backend.models import LearningSession, Mastery, db
-from backend.test_quizzes import RIGHT, WRONG, answer, ask, bank, people, picks, start, strike_out, take
-from backend.test_sessions import book
+from backend.test_quizzes import RIGHT, WRONG, answer, ask, bank, people, picks, strike_out, take
+from backend.test_sessions import book, quiz_time
 from tools.recalculate_mastery import recalculate
 
 
@@ -23,7 +23,7 @@ def test_replaying_restores_what_the_app_worked_out(tmp_path):
     first, second = (book(learner, b).json["id"] for _ in range(2))
     pre = ask(learner, "pre", session_id=first).json
     answer(learner, pre, picks(pre, [WRONG] * 3))
-    start(app, first)
+    quiz_time(app, first)
     post = ask(learner, "post", session_id=first).json
     answer(learner, post, picks(post, [RIGHT] * 4 + [WRONG]))
 

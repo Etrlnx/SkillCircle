@@ -219,3 +219,20 @@ def test_activity_shows_a_session_on_both_calendars_and_counts_a_group_once(app)
                                                  "2026-01-03": dict(learned=0, taught=0, quizzes=1)}
     assert teacher.get("/api/activity").json == {"2026-01-02": dict(learned=0, taught=1, quizzes=0)}
     assert app.test_client().get("/api/activity").status_code == 401
+
+
+def test_the_dashboard_says_which_first_steps_are_done(app):
+    from backend.test_api import signup
+
+    new = app.test_client()
+    signup(new, "new@x.in")
+    assert new.get("/api/dashboard").json["setup"] == dict(verified=False, free_times=False, quiz=False, match=False)
+
+    learner, lee = person(app, "lee", slots=[(0, 10)], wants=["pandas"])
+    teacher, tee = person(app, "tee", teaches=["pandas"])
+    setup = lambda: learner.get("/api/dashboard").json["setup"]
+    assert setup()["free_times"] and not setup()["match"]
+    rid = learner.post("/api/match-requests", json=dict(teacher_id=tee, skill="pandas")).json["id"]
+    assert setup()["match"] and teacher.get("/api/dashboard").json["setup"]["quiz"]
+    teacher.post(f"/api/match-requests/{rid}/decline")
+    assert not setup()["match"]

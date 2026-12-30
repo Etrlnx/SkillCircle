@@ -3,7 +3,7 @@
 SQLite through SQLAlchemy. Every MVP table is defined here, so the schema is reviewed in one place. Changing a table
 that exists also needs a step in migrations.py; a new table does not.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from flask_sqlalchemy import SQLAlchemy
 
@@ -357,6 +357,35 @@ class LearningSession(db.Model):
     exam = db.Column(db.Boolean, nullable=False, default=False)  # the teacher turned exam mode on for its quizzes
     mastery_before = db.Column(db.Float)  # the learner's, at booking (for the stuck rule)
     mastery_after = db.Column(db.Float)   # and once settled
+    learner_joined_at = db.Column(db.DateTime)
+    teacher_joined_at = db.Column(db.DateTime)
+    started_at = db.Column(db.DateTime)         # only if it started early, with both in
+    end_asked_by = db.Column(db.Integer)        # who pressed "End session" first
+    teaching_ended_at = db.Column(db.DateTime)  # only if both ended the teaching early
+    ended_at = db.Column(db.DateTime)           # only if it ended before its time ran out
+
+    @property
+    def began_at(self):
+        return self.started_at or self.starts_at
+
+    @property
+    def quiz_time(self):
+        """10 minutes for an hour, and 5 more or fewer for each hour more or less."""
+        return timedelta(minutes=5 + 5 * self.hours)
+
+    @property
+    def quiz_opens_at(self):
+        """The post-quiz takes the last minutes of the session, or starts when both end the teaching early."""
+        return self.teaching_ended_at or self.began_at + timedelta(hours=self.hours) - self.quiz_time
+
+    @property
+    def quiz_closes_at(self):
+        return self.quiz_opens_at + self.quiz_time
+
+    @property
+    def ends_at(self):
+        return self.ended_at or self.quiz_closes_at
+
     __table_args__ = (one_of("mode", ("online", "in_person")),
                       one_of("status", ("scheduled", "completed", "no_show_learner", "no_show_teacher",
                                         "no_show_both", "cancelled")),
