@@ -135,7 +135,6 @@ export const PAGES = {
   'No credits change hands': ['कोई क्रेडिट नहीं लगता', 'கிரெடிட் எதுவும் செலவாகாது'],
   'Yogesh teaches Adithi Python, Adithi teaches Sam SQL, and Sam teaches Yogesh Git.': ['योगेश अदिति को Python सिखाता है, अदिति सैम को SQL और सैम योगेश को Git।', 'யோகேஷ் அதிதிக்கு Python, அதிதி சாமுக்கு SQL, சாம் யோகேஷுக்கு Git கற்பிக்கிறார்கள்.'],
   'Everyone teaches one person and learns from another.': ['हर कोई एक को सिखाता है और दूसरे से सीखता है।', 'ஒவ்வொருவரும் ஒருவருக்குக் கற்பித்து, இன்னொருவரிடம் கற்கிறார்.'],
-  'Skills on SkillCircle': ['SkillCircle पर कौशल', 'SkillCircle-இல் உள்ள திறன்கள்'],
   'skills in the prerequisite tree': ['कौशल, पूर्वापेक्षाओं के वृक्ष में', 'திறன்கள், முன்தேவை மரத்தில்'],
   'subject areas': ['विषय क्षेत्र', 'பாடப் பிரிவுகள்'],
   'interface languages': ['साइट की भाषाएँ', 'தள மொழிகள்'],

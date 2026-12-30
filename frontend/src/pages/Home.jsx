@@ -131,7 +131,6 @@ function Head({ no, label, first, second, children }) {
 
 export default function Home() {
   const t = useT()
-  const names = SKILLS.map((s) => s.name)
   return (
     <div className="home">
       <section className="hero">
@@ -163,14 +162,6 @@ export default function Home() {
           <p className="sticker">{t('No credits change hands')}</p>
         </div>
       </section>
-
-      {/* the list is written twice so the strip can loop; the copy is hidden from screen readers */}
-      <div className="ticker">
-        <ul aria-label={t('Skills on SkillCircle')}>
-          {names.map((n) => <li key={n}>{n}</li>)}
-          {names.map((n) => <li key={`again ${n}`} aria-hidden="true">{n}</li>)}
-        </ul>
-      </div>
 
       <dl className="stats">
         {[[SKILLS.length, 'skills in the prerequisite tree'], [DOMAINS.length, 'subject areas'], [3, 'interface languages'], [85, '% mastery needed to teach']].map(([n, label]) => (

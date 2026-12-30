@@ -164,3 +164,24 @@ test('matches point to group seats only where a teacher has a price', async () =
   await screen.findByText('T3')
   expect(screen.getAllByRole('link', { name: 'Group sessions' })).toHaveLength(1)
 })
+
+test('credits are added only after the demo payment page, which sends no payment details', async () => {
+  const shop = { balance: 3, free: 3, buy_rupees: 30, redeem_rupees: 15, test_mode: true, payouts: [] }
+  Object.assign(answers, {
+    '/auth/me': [200, { id: 1, email: 'a@b.in', name: 'A', role: 'student', email_confirmed: true, languages: ['english'] }],
+    '/shop': [200, shop], '/shop/buy': [403, { error: "buying credits isn't open yet" }], '/dashboard': [200, {}],
+    '/notifications': [200, { unread: 0, items: [] }], '/credits': [200, { balance: 3, committed: 0 }] })
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const bought = () => fetch.mock.calls.filter(([url]) => url === '/api/shop/buy')
+  open('/shop')
+  fireEvent.click(await screen.findByRole('button', { name: 'Buy for ₹300' }))
+  fireEvent.click(screen.getByLabelText('Credit or debit card'))
+  expect(screen.getByLabelText('Card number').readOnly).toBe(true)
+  expect(bought()).toHaveLength(0)
+  fireEvent.click(screen.getByRole('button', { name: 'Pay ₹300' }))
+  await screen.findByRole('alert') // refused: still on the payment page
+  answers['/shop/buy'] = [200, { ...shop, balance: 13, free: 13 }]
+  fireEvent.click(screen.getByRole('button', { name: 'Pay ₹300' }))
+  await screen.findByText('Payment complete: 10 credits added.')
+  expect(JSON.parse(bought()[1][1].body)).toEqual({ credits: 10 })
+})

@@ -37,7 +37,7 @@ export default function AuthPage({ mode, teacher = false }) {
     try {
       const body = signup ? { ...form, teacher } : { email: form.email, password: form.password, teacher }
       setUser(await api(`/auth/${mode}`, { method: 'POST', body }))
-      navigate(signup ? '/profile' : state?.from ?? (teacher ? '/dashboard' : '/skills'))
+      navigate(signup ? '/profile' : state?.from ?? '/dashboard')
     } catch (err) {
       setError(err.message)
     } finally {

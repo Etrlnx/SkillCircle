@@ -187,8 +187,8 @@ export default function App() {
         {user && !member && location.pathname !== '/privacy' ? <Confirm /> : <Routes>
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/reset" element={user ? <Navigate to="/profile" replace /> : <Reset />} />
-          <Route path="/" element={user ? <Navigate to="/skills" replace /> : <Home />} />
-          <Route path="/login" element={user ? <Navigate to={from ?? '/skills'} replace /> : <AuthPage key="login" mode="login" />} />
+          <Route path="/" element={user ? <Navigate to="/dashboard" replace /> : <Home />} />
+          <Route path="/login" element={user ? <Navigate to={from ?? '/dashboard'} replace /> : <AuthPage key="login" mode="login" />} />
           <Route path="/signup" element={user ? <Navigate to="/profile" replace /> : <AuthPage key="signup" mode="signup" />} />
           <Route path="/teacher/login" element={user ? <Navigate to={from ?? '/dashboard'} replace /> : <AuthPage key="teacher-login" mode="login" teacher />} />
           <Route path="/teacher/signup" element={user ? <Navigate to="/profile" replace /> : <AuthPage key="teacher-signup" mode="signup" teacher />} />
@@ -204,7 +204,7 @@ export default function App() {
           <Route path="/admin" element={user?.role === 'admin' ? <Admin /> : <Navigate to="/skills" replace />} />
           <Route path="/quiz/:kind" element={<RequireAuth><Quiz key={location.key} /></RequireAuth>} />
           <Route path="/review" element={user?.role === 'admin' ? <Review /> : <Navigate to="/skills" replace />} />
-          <Route path="*" element={<Navigate to={user ? '/skills' : '/'} replace />} />
+          <Route path="*" element={<Navigate to={user ? '/dashboard' : '/'} replace />} />
         </Routes>}
       </main>
       </div>

@@ -29,8 +29,8 @@ teacher receives exactly what the learner paid: no rating multiplier, earning ca
 
 ## Credit shop
 
-- **Buy:** 1 credit costs ₹30. **No payment is built.** With `SHOP_TEST_MODE=1` the button adds credits free of
-  charge, for demos; without it, buying is off. Never pay real money for a cash-out from a test-mode site.
+- **Buy:** 1 credit costs ₹30. **No payment is built.** With `SHOP_TEST_MODE=1` a demo payment
+  page with fixed sample details adds credits free of charge; without it, buying is off. Never pay real money for a cash-out from a test-mode site.
 - **Cash out:** verified teacher accounts only, at ₹15 a credit, and only credits earned by teaching (including
   bonuses). Bought and starter credits, refunded sessions and sessions under an open help ticket do not count.
 - Earnings can be cashed out **14 days** after they arrive, leaving time to complain and refund.

@@ -1217,29 +1217,6 @@ button.theme-toggle {
   fill: var(--muted);
 }
 
-.ticker {
-  overflow: hidden;
-  padding-block: 0.9rem;
-  background: var(--pop);
-  color: var(--on-pop);
-}
-
-.ticker ul {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  font: 800 1.6rem/1.4 var(--display);
-  font-stretch: 75%;
-  text-transform: uppercase;
-}
-
-.ticker li { white-space: nowrap; }
-.ticker li::after { content: '✳'; margin-inline: 1.5rem; }
-.ticker li[aria-hidden] { display: none; }
-
 .stats,
 .figures {
   display: grid;
@@ -1529,17 +1506,6 @@ button.theme-toggle {
   .circle .peer:nth-of-type(3) { animation-delay: 0.8s; }
   .circle .flow { animation: flow 1s linear infinite; }
 
-  .ticker ul {
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-    width: max-content;
-    animation: ticker 70s linear infinite;
-  }
-
-  .ticker:hover ul { animation-play-state: paused; }
-  .ticker li[aria-hidden] { display: list-item; }
-  .ticker li { list-style: none; }
-
   @supports (animation-timeline: view()) {
     .reveal {
       animation: rise linear both;
@@ -1547,10 +1513,6 @@ button.theme-toggle {
       animation-range: entry 0% entry 70%;
     }
   }
-}
-
-@keyframes ticker {
-  to { transform: translateX(-50%); }
 }
 
 @keyframes blur-in {
@@ -1716,6 +1678,21 @@ button.theme-toggle {
   .page-head h1:lang(hi),
   .page-head h1:lang(ta) { font-size: 1.7rem; margin-bottom: 0.2rem; }
   .page-head .lead { font-size: 0.9rem; line-height: 1.4; }
+}
+
+/* the payment portal */
+.checkout { display: grid; grid-template-columns: 3fr 2fr; gap: 1.5rem; align-items: start; }
+.checkout-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); column-gap: 1rem; }
+.checkout input { min-width: 0; }
+.checkout .check { margin: 0; padding-block: 0.4rem; }
+.checkout-order { padding: 1.25rem; border: 1px solid var(--line); border-radius: 14px; }
+.checkout-order h3 { margin-top: 0; }
+.checkout-order dl { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem 1rem; }
+.checkout-order dd { margin: 0; text-align: right; }
+.checkout-order button { width: 100%; margin-top: 0.6rem; }
+
+@media (max-width: 700px) {
+  .checkout { grid-template-columns: 1fr; }
 }
 
 /* the way back from a skill's details, where they sit under the tree */
