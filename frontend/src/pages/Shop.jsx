@@ -77,6 +77,7 @@ export default function Shop() {
 
   return (
     <section className="card">
+      <p className="warn">{t('Demo shop: the payment pages are samples, and no money is taken.')}</p>
       <p className="muted">{t('Your credits: {balance}. Free to spend: {free}.', { balance: data.balance, free: data.free })}</p>
       {data.starter_due && (
         <p className="warn">{t('Verify your college to get your 3 starter credits.')} <Link to="/profile">{t('Profile')}</Link></p>
@@ -87,13 +88,9 @@ export default function Shop() {
 
       <h2>{t('Buy credits')}</h2>
       <p>{t('1 credit costs ₹{rupees}.', { rupees: data.buy_rupees })}</p>
-      <p className={data.test_mode ? 'warn' : 'muted'}>
-        {data.test_mode ? t('Test mode: no money is taken.') : <>{t("buying credits isn't open yet")}. {t('The buttons open a demo.')}</>}
-      </p>
       <Packs label={t('Buy credits')} rupees={data.buy_rupees} discount={DISCOUNT} onPick={pick} />
 
-      <h2>{t('Cash out')}</h2>
-      {!data.teacher && <p className="muted">{t('only verified teacher accounts can cash out credits')}</p>}
+      {data.teacher && <h2>{t('Cash out')}</h2>}
       {data.teacher && !data.can_redeem && (
         <p className="muted">{t('Verify your college to cash out.')} <Link to="/profile">{t('Profile')}</Link></p>
       )}
@@ -116,7 +113,7 @@ export default function Shop() {
           )}
         </>
       )}
-      {!data.redeemable && (
+      {data.teacher && !data.redeemable && (
         <>
           <p className="muted">{t('The buttons open a demo.')}</p>
           <Packs label={t('Cash out')} rupees={data.redeem_rupees} onPick={(x) => pick({ ...x, cashOut: true })} />

@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, CAMPUS_ZONE } from '../api.js'
+import { api, CAMPUS_ZONE, serverNow } from '../api.js'
 import { useAuth } from '../App.jsx'
 import { LangContext, LOCALES, useT } from '../i18n.js'
 import Safety from '../Safety.jsx'
@@ -11,6 +11,13 @@ import { NEXT_DAY_BEFORE, PERIODS } from './Profile.jsx'
 // with the session quizzes and your scores as a teacher.
 const DAYS_AHEAD = 14
 const JOIN_EARLY = 30 * 60000
+const REFRESH = 15000
+
+// from when it can be joined until it ends
+const joinableNow = (s) => {
+  const now = serverNow()
+  return s.status === 'scheduled' && now >= new Date(s.starts_at) - JOIN_EARLY && now < new Date(s.ends_at)
+}
 const MODES = { online: 'Online', in_person: 'In person' }
 
 // a gain of 0.25 is 25 percentage points
@@ -46,7 +53,7 @@ export function atNight(start, hours) {
 // Each period in the next two weeks with a shared free time still to come. Yesterday counts too: its evening
 // runs into today.
 export function freeTimes(free) {
-  const now = new Date()
+  const now = serverNow()
   const today = wall(now)
   // the campus clock's h:minute, i days after yesterday
   const at = (i, h, minute = 0) => new Date(
@@ -305,12 +312,12 @@ function Session({ session: s, names, onChange }) {
   const began = new Date(s.began_at)
   const quizFrom = new Date(s.quiz_opens_at)
   const end = new Date(s.ends_at)
-  const now = new Date()
+  const now = serverNow()
   const cancelled = s.status === 'cancelled'
   const happened = s.status === 'scheduled' || s.status === 'completed'
   const agreedBoth = s.learner_confirmed && s.teacher_confirmed
   const choosesExam = !learner && s.status === 'scheduled' && now < began
-  const joinable = s.status === 'scheduled' && now.getTime() >= start.getTime() - JOIN_EARLY && now < end
+  const joinable = joinableNow(s)
   const live = s.status === 'scheduled' && now >= began && now < end
   const joined = learner ? s.learner_joined : s.teacher_joined
   const otherJoined = learner ? s.teacher_joined : s.learner_joined
@@ -467,20 +474,28 @@ export default function Sessions() {
   )
   useEffect(() => { load() }, [load])
   const [, setTick] = useState(0)
+  const live = Boolean(data?.sessions.some(joinableNow))
   useEffect(() => {
-    // redraws so buttons appear on time; the server is asked only on focus, so an idle login still runs out
-    const timer = setInterval(() => setTick((n) => n + 1), 15000)
+    // Redraws so buttons appear on time. While a session can be joined it also asks the server, as the other person may
+    // have joined or ended it, which starts the quiz's clock; at other times it doesn't, so an idle login still runs out.
+    const timer = setInterval(() => {
+      setTick((n) => n + 1)
+      if (!live) return
+      api('/sessions').then((sessions) => setData((d) => (
+        JSON.stringify(sessions) === JSON.stringify(d.sessions) ? d : { ...d, sessions } // new ones reload the groups too
+      ))).catch(() => {}) // the page stays as it is: the next try is seconds away
+    }, REFRESH)
     addEventListener('focus', load)
     return () => {
       clearInterval(timer)
       removeEventListener('focus', load)
     }
-  }, [load])
+  }, [load, live])
 
   if (error) return <p className="error">{t(error)}</p>
   if (!data) return <p>{t('Loading…')}</p>
 
-  const over = (s) => s.status === 'cancelled' || new Date(s.ends_at) <= new Date()
+  const over = (s) => s.status === 'cancelled' || new Date(s.ends_at) <= serverNow()
   const list = (title, sessions) => sessions.length > 0 && (
     <>
       <h2>{t(title)}</h2>

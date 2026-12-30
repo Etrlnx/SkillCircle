@@ -9,14 +9,14 @@ import Quiz from './pages/Quiz.jsx'
 import { atNight, fits, freeTimes, slotKey } from './pages/Sessions.jsx'
 import StudyPlan from './pages/StudyPlan.jsx'
 
-// {path: [status, body]}: what the server answers; anything else is a 401, as when logged out
+// {path: [status, body, headers]}: what the server answers; anything else is a 401, as when logged out
 let answers
 beforeEach(() => {
   answers = {}
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   vi.stubGlobal('fetch', vi.fn(async (url) => {
-    const [status, body] = answers[url.replace('/api', '')] ?? [401, { error: 'please log in' }]
-    return new Response(JSON.stringify(body), { status })
+    const [status, body, headers] = answers[url.replace('/api', '')] ?? [401, { error: 'please log in' }]
+    return new Response(JSON.stringify(body), { status, headers })
   }))
 })
 afterEach(() => {
@@ -194,7 +194,12 @@ test('credits are added only after the demo payment page, which sends no payment
   fireEvent.click(await screen.findByRole('button', { name: /^30 credits.*₹810.*10% off$/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Pay ₹810' }))
   await screen.findByText(/^Demo complete/)
-  fireEvent.click(screen.getByRole('button', { name: '30 credits ₹450' }))
+  expect(screen.queryByText('Cash out')).toBe(null) // students can't cash out, so they aren't offered it
+
+  cleanup()
+  answers['/shop'] = [200, { ...shop, test_mode: false, teacher: true }]
+  open('/shop')
+  fireEvent.click(await screen.findByRole('button', { name: '30 credits ₹450' }))
   expect(screen.queryByLabelText('Credit or debit card')).toBe(null)
   fireEvent.click(screen.getByRole('button', { name: 'Cash out ₹450' }))
   await screen.findByText(/^Demo complete/)
@@ -250,4 +255,39 @@ test('joining asks for a missing meeting link first, then shows Joined, above th
   await screen.findByText(/Joined/)
   expect(window.open).toHaveBeenCalledWith(linked.location, '_blank', 'noopener,noreferrer')
   expect(screen.queryByRole('button', { name: 'Join session' })).toBe(null)
+})
+
+test('an open Sessions page follows the server: its clock, and a session the other person ended', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const at = (minutes) => new Date(Date.now() + (minutes + 10) * 60000) // this device is 10 minutes slow
+  const session = { id: 5, learner_id: 1, teacher_id: 2, learner: 'A', teacher: 'Ben', skill: 'sql', status: 'scheduled',
+    mode: 'online', location: 'x', hours: 1, starts_at: at(-20), began_at: at(-20), quiz_opens_at: at(30), ends_at: at(40),
+    learner_joined: true, teacher_joined: true, end_asked_by: 1 }
+  const serve = (changes) => { answers['/sessions'] = [200, [{ ...session, ...changes }], { Date: at(0).toUTCString() }] }
+  Object.assign(answers, {
+    '/auth/me': [200, { id: 1, email: 'a@b.in', name: 'A', role: 'student', email_confirmed: true, languages: ['english'] }],
+    '/skills': [200, [{ id: 'sql', name: 'SQL' }]], '/teaching-scores': [200, { topics: [] }],
+    '/booking-options': [200, { options: [], max_hours: 4 }], '/groups': [200, { groups: [], host_skills: [], min_seats: 3 }],
+    '/dashboard': [200, {}], '/notifications': [200, { unread: 0, items: [] }], '/credits': [200, { balance: 3, committed: 0 }] })
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const asked = () => fetch.mock.calls.filter(([url]) => url === '/api/sessions').length
+  serve({})
+  open('/sessions')
+  await screen.findByText('Waiting for Ben to end it too.')
+  expect(screen.queryByRole('link', { name: 'Post-quiz' })).toBe(null)
+
+  answers['/sessions'] = [500, { error: 'busy' }] // a refresh that fails changes nothing
+  await vi.advanceTimersByTimeAsync(15000)
+  screen.getByText('Waiting for Ben to end it too.')
+
+  serve({ quiz_opens_at: at(-1), ends_at: at(9) }) // Ben ended it; nobody touches this page
+  await vi.advanceTimersByTimeAsync(15000)
+  await screen.findByRole('link', { name: 'Post-quiz' })
+
+  serve({ quiz_opens_at: at(-2), ends_at: at(-1) }) // over: it stops asking, so an idle login can run out
+  await vi.advanceTimersByTimeAsync(15000)
+  await screen.findByText('What happened?')
+  const before = asked()
+  await vi.advanceTimersByTimeAsync(60000)
+  expect(asked()).toBe(before)
 })

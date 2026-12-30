@@ -31,8 +31,8 @@ teacher receives exactly what the learner paid: no rating multiplier, earning ca
 
 - **Buy:** 1 credit costs ₹30. **No payment is built.** With `SHOP_TEST_MODE=1` a demo payment
   page with fixed sample details adds credits free of charge; without it, buying is off and the page changes nothing.
-  Packs of 1, 3, 10 and 30 credits; all but the single credit are shown at 10% off. Cash-out has the same demo page for anyone with
-  nothing to cash out. Never pay real money for a cash-out from a test-mode site.
+  Packs of 1, 3, 10 and 30 credits; all but the single credit are shown at 10% off. Only teacher accounts see cash-out, with the same
+  demo page while they have nothing to cash out. Never pay real money for a cash-out from a test-mode site.
 - **Cash out:** verified teacher accounts only, at ₹15 a credit, and only credits earned by teaching (including
   bonuses). Bought and starter credits, refunded sessions and sessions under an open help ticket do not count.
 - Earnings can be cashed out **14 days** after they arrive, leaving time to complain and refund.
@@ -303,6 +303,7 @@ can no longer pay.
 | End early | Both press "End session". The post-quiz opens at once with the same timer; with no pre-quiz the session ends at once. The price stays that of the booked hours |
 | End | The session ends when the post-quiz is submitted or its time is up. Only then can either person say what happened and the learner rate |
 | Groups | Join works for every seat (the host joins all at once), but a group neither starts nor ends early |
+| Open page | While a session can be joined, an open Sessions page asks the server every 15 seconds, so what the other person does shows without a reload. Buttons follow the server's clock, not the device's |
 
 ## Trust and safety
 
@@ -329,7 +330,8 @@ can no longer pay.
   only), so the app labels them "not verified". A teacher passes the same quiz and teaching test as anyone before teaching a skill. An email holds
   one account, student or teacher. Students who pass the teaching test can still teach.
 - **Staying logged in:** a login survives closing the tab or browser, and ends after 30 minutes with no
-  activity or on logout. Answers picked in an open quiz are kept in the browser, so logging in again brings them back.
+  activity or on logout. A Sessions page left open counts as activity while a session can be joined. Answers
+  picked in an open quiz are kept in the browser, so logging in again brings them back.
 - **Showcase accounts:** names of the demo accounts (listed in `backend/safety.py`) are shown with "(demo)" to everyone else.
 - **Help tickets:** under Help, a user can open a ticket about anything: a session, another person, a site bug
   or a question. The category sets the priority: safety is urgent; lost credits or money, a session problem and a
