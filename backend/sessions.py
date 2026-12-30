@@ -24,6 +24,8 @@ bp = Blueprint("sessions", __name__, url_prefix="/api")
 
 MAX_LOCATION, MAX_COMMENT = 200, 1000
 JOIN_EARLY = timedelta(minutes=30)
+# a session starting this soon after the last one is joined first and rated later
+BACK_TO_BACK = timedelta(hours=1)
 OUTCOMES = ("completed", "no_show_learner", "no_show_teacher", "no_show_both")
 
 
@@ -86,6 +88,23 @@ def answer_of(s, user_id, confirmed):
     return row.outcome if row else s.status if confirmed else None
 
 
+def must_rate_first(s):
+    """Whether this user is the learner, can join now, and has an earlier session to answer for first.
+    Sessions in the same back-to-back run as this one can wait until the run is over."""
+    now = utc_now()
+    if not (g.user.id == s.learner_id and s.status == "scheduled" and s.starts_at - JOIN_EARLY <= now < s.ends_at):
+        return False
+    rows = LearningSession.query.filter(LearningSession.learner_id == s.learner_id, LearningSession.id != s.id,
+                                        LearningSession.status != "cancelled", LearningSession.starts_at < s.starts_at)
+    run_starts = s.starts_at
+    for p in sorted((p for p in rows if p.ends_at <= now), key=lambda p: p.ends_at, reverse=True):
+        if run_starts - p.ends_at <= BACK_TO_BACK:
+            run_starts = min(run_starts, p.starts_at)
+        elif answer_of(p, p.learner_id, p.learner_confirmed) is None and not is_settled(p.id):
+            return True
+    return False
+
+
 def session_json(s):
     return dict(learner_answer=answer_of(s, s.learner_id, s.learner_confirmed),
                 teacher_answer=answer_of(s, s.teacher_id, s.teacher_confirmed),
@@ -98,7 +117,8 @@ def session_json(s):
                 began_at=s.began_at.isoformat() + "Z", quiz_opens_at=s.quiz_opens_at.isoformat() + "Z",
                 ends_at=s.ends_at.isoformat() + "Z", quiz_minutes=s.quiz_time.total_seconds() / 60,
                 learner_joined=s.learner_joined_at is not None, teacher_joined=s.teacher_joined_at is not None,
-                end_asked_by=s.end_asked_by)
+                end_asked_by=s.end_asked_by,
+                rate_first=must_rate_first(s))
 
 
 def locked_session(session_id):
@@ -226,6 +246,8 @@ def join_session(session_id):
         abort(409, "this session is closed")
     if now < s.starts_at - JOIN_EARLY:
         abort(409, "you can join from 30 minutes before the start")
+    if must_rate_first(s):
+        abort(409, "rate your last session before joining this one")
     if g.user.id == s.learner_id:
         s.learner_joined_at = s.learner_joined_at or now
     else:
@@ -304,9 +326,9 @@ def set_exam_mode(session_id):
 def confirm_session(session_id):
     """Each person says what happened; credits move only when both say the same.
 
-    With "completed" the learner reviews: a 1-5 rating, which sets the teacher's credit multiplier, and an
-    optional comment. It must arrive before the session settles, so it travels with the confirmation
-    (a neutral 3 without one). Disagreements stay open for an admin, with both answers kept.
+    With "completed" the learner must review: a 1-5 rating, which sets the teacher's credit multiplier, and
+    written feedback. It must arrive before the session settles, so it travels with the confirmation.
+    Disagreements stay open for an admin, with both answers kept.
     """
     from .groups import close_small_groups  # here, as groups imports this module
 
@@ -332,7 +354,11 @@ def confirm_session(session_id):
             abort(400, "a review is a rating for a completed session")
         if not isinstance(comment, str) or len(comment.strip()) > MAX_COMMENT:
             abort(400, f"a comment can be at most {MAX_COMMENT} characters")
+        if not comment.strip():
+            abort(400, "give a rating and a few words of feedback")
         db.session.merge(Review(session_id=s.id, rating=int_in(rating, 1, 5, "rating"), comment=comment.strip()))
+    elif is_learner and outcome == "completed":
+        abort(400, "give a rating and a few words of feedback")
     db.session.merge(SessionAnswer(session_id=s.id, user_id=g.user.id, outcome=outcome))
     if other_confirmed and outcome != theirs:  # the status stays as the first answer; an admin decides
         db.session.commit()

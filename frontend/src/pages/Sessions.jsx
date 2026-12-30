@@ -237,8 +237,8 @@ export function Confirm({ session, learner, other, onDone }) {
             </select>
           </label>
           <label>
-            {t('Comment (optional)')}
-            <textarea rows={2} maxLength={1000} value={form.comment} onChange={(e) => set({ comment: e.target.value })} />
+            {t('Your feedback')}
+            <textarea rows={2} maxLength={1000} required value={form.comment} onChange={(e) => set({ comment: e.target.value })} />
           </label>
         </>
       )}
@@ -437,7 +437,9 @@ function Session({ session: s, names, onChange }) {
       <div className="row">
         {joinable && (joined
           ? <span className="ok" role="status">✓ {t('Joined')}</span>
-          : <button type="button" onClick={join}>{t('Join session')}</button>)}
+          : s.rate_first
+            ? <span className="warn" role="status">{t('Rate your last session before joining this one.')}</span>
+            : <button type="button" onClick={join}>{t('Join session')}</button>)}
         {canEnd && s.end_asked_by !== user.id && (
           <button type="button" className="secondary" onClick={() => send('end')}>{t('End session')}</button>
         )}
@@ -458,6 +460,7 @@ function Session({ session: s, names, onChange }) {
 
 export default function Sessions() {
   const t = useT()
+  const { user } = useAuth()
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
 
@@ -496,6 +499,8 @@ export default function Sessions() {
   if (!data) return <p>{t('Loading…')}</p>
 
   const over = (s) => s.status === 'cancelled' || new Date(s.ends_at) <= serverNow()
+  const toRate = (s) => s.learner_id === user.id && s.status !== 'cancelled' && s.settled === false
+    && !s.learner_answer && new Date(s.ends_at) <= serverNow()
   const list = (title, sessions) => sessions.length > 0 && (
     <>
       <h2>{t(title)}</h2>
@@ -508,6 +513,7 @@ export default function Sessions() {
   return (
     <section className="card">
       {list('Current and upcoming', data.sessions.filter((s) => !over(s)))}
+      {list('Rate your sessions', data.sessions.filter(toRate))}
       <p className="muted">
         {t('Take the pre-quiz before a session starts and the post-quiz in its last minutes.')}
       </p>
@@ -527,7 +533,7 @@ export default function Sessions() {
       <Groups names={data.names} version={data.sessions} onChange={load} />
 
       {data.sessions.length === 0 && <p>{t('No sessions yet.')}</p>}
-      {list('Past', data.sessions.filter(over).reverse())}
+      {list('Past', data.sessions.filter((s) => over(s) && !toRate(s)).reverse())}
       {data.teaching.topics.length > 0 && (
         <>
           <h2>{t('Your teaching scores')}</h2>

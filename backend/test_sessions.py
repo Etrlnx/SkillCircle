@@ -174,6 +174,10 @@ def take_quizzes(app, session_id):
 
 
 def confirm(client, session_id, outcome="completed", **extra):
+    """Answer for a session. A learner's "completed" gets the rating and feedback it needs unless the test gives them."""
+    row = next((s for s in client.get("/api/sessions").json if s["id"] == session_id), None)
+    if outcome == "completed" and row and row["quiz_scores"] is None:  # only the teacher is sent quiz scores
+        extra = {"rating": 3, "comment": "Clear", **extra}
     return client.post(f"/api/sessions/{session_id}/confirm", json=dict(outcome=outcome, **extra))
 
 
