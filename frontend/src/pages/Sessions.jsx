@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, CAMPUS_ZONE } from '../api.js'
 import { useAuth } from '../App.jsx'
@@ -10,6 +10,7 @@ import { NEXT_DAY_BEFORE, PERIODS } from './Profile.jsx'
 // Booking from shared free times, confirming and reviewing (M10), for both the learner and the teacher,
 // with the session quizzes and your scores as a teacher.
 const DAYS_AHEAD = 14
+const JOIN_EARLY = 30 * 60000
 const MODES = { online: 'Online', in_person: 'In person' }
 
 // a gain of 0.25 is 25 percentage points
@@ -241,13 +242,20 @@ export function Confirm({ session, learner, other, onDone }) {
 }
 
 // The meeting link or place, which can be added or changed until the session ends: `path` is where it is saved.
-export function MeetingPlace({ location, mode, path, onChange }) {
+// Each rise of `ask` opens the form, for someone who tried to join without a link.
+export function MeetingPlace({ location, mode, path, onChange, ask = 0 }) {
   const t = useT()
   const [text, setText] = useState(location)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const online = mode === 'online'
   useEffect(() => setText(location), [location])
+  const box = useRef(null)
+  useEffect(() => {
+    if (!ask) return
+    box.current.open = true
+    box.current.querySelector('input').focus()
+  }, [ask])
 
   async function save(e) {
     e.preventDefault()
@@ -265,7 +273,7 @@ export function MeetingPlace({ location, mode, path, onChange }) {
   return (
     <>
       {online && !location && <p className="warn">{t('No meeting link yet.')}</p>}
-      <details>
+      <details ref={box}>
         <summary>{t(!online ? 'Change the place' : location ? 'Change the meeting link' : 'Add a meeting link')}</summary>
         <form onSubmit={save}>
           <label>
@@ -293,13 +301,23 @@ function Session({ session: s, names, onChange }) {
   const other = learner ? s.teacher : s.learner
   const otherId = learner ? s.teacher_id : s.learner_id
   const mine = learner ? s.learner_confirmed : s.teacher_confirmed
-  const start = new Date(s.starts_at)
-  const end = new Date(start.getTime() + s.hours * 3600000)
+  const start = new Date(s.starts_at) // as booked; it may begin earlier
+  const began = new Date(s.began_at)
+  const quizFrom = new Date(s.quiz_opens_at)
+  const end = new Date(s.ends_at)
   const now = new Date()
   const cancelled = s.status === 'cancelled'
   const happened = s.status === 'scheduled' || s.status === 'completed'
   const agreedBoth = s.learner_confirmed && s.teacher_confirmed
-  const choosesExam = !learner && s.status === 'scheduled' && now < start
+  const choosesExam = !learner && s.status === 'scheduled' && now < began
+  const joinable = s.status === 'scheduled' && now.getTime() >= start.getTime() - JOIN_EARLY && now < end
+  const live = s.status === 'scheduled' && now >= began && now < end
+  const joined = learner ? s.learner_joined : s.teacher_joined
+  const otherJoined = learner ? s.teacher_joined : s.learner_joined
+  const [asked, setAsked] = useState(0) // how often they tried to join with no link to open
+  const needsLink = s.mode === 'online' && !s.location
+  const hostAdds = s.group && learner // only the host can set where a group meets
+  const canEnd = live && now < quizFrom && !s.group && s.learner_joined && s.teacher_joined
 
   async function setExam(on) {
     setError('')
@@ -311,20 +329,31 @@ function Session({ session: s, names, onChange }) {
     onChange()
   }
 
-  async function cancel() {
+  async function send(action) {
     setError('')
     try {
-      await api(`/sessions/${s.id}/cancel`, { method: 'POST' })
+      await api(`/sessions/${s.id}/${action}`, { method: 'POST' })
     } catch (err) {
       setError(err.message)
     }
     onChange()
   }
 
+  function join() {
+    if (needsLink) {
+      setAsked(asked + 1)
+      onChange() // the other person may have added one since this page loaded
+      return
+    }
+    // opened straight from the click, or the browser would block it
+    if (/^https?:\/\//i.test(s.location)) window.open(s.location, '_blank', 'noopener,noreferrer')
+    send('join')
+  }
+
   const state = cancelled ? 'Cancelled'
     : s.refunded ? 'Refunded by an admin'
     : s.settled ? 'Done: credits settled'
-      : agreedBoth ? 'Confirmed. Credits move once the post-quiz is done, or 48 hours after the session.'
+      : agreedBoth ? 'Confirmed. Credits move once the post-quiz is done or its time is over.'
         : mine ? 'Waiting for {name} to confirm' : null
 
   return (
@@ -372,19 +401,48 @@ function Session({ session: s, names, onChange }) {
           </span>
         </label>
       ) : s.exam && happened && !s.settled && <><br /><span className="muted">{t('Exam mode is on for the quizzes.')}</span></>}
-      {s.status === 'scheduled' && now < end && !(s.group && learner) && (
-        <MeetingPlace location={s.location} mode={s.mode} path={`/sessions/${s.id}/location`} onChange={onChange} />
+      {joinable && (
+        <>
+          {live && (
+            <p>
+              {now < quizFrom ? t('In progress.')
+                : t('Post-quiz time: the session ends when it is submitted or time runs out.')}
+            </p>
+          )}
+          {otherJoined && <p className="muted">{t('{name} has joined.', { name: other })}</p>}
+          {joined && !otherJoined && <p className="muted">{t('{name} has not joined yet.', { name: other })}</p>}
+          {now < began && !s.group && <p className="muted">{t('It starts early once you are both in and the pre-quiz is done.')}</p>}
+          {canEnd && s.end_asked_by && (
+            <p className="warn">
+              {t(s.end_asked_by === user.id ? 'Waiting for {name} to end it too.' : '{name} wants to end the session.', { name: other })}
+            </p>
+          )}
+        </>
+      )}
+      {s.status === 'scheduled' && now < end && !hostAdds && (
+        <MeetingPlace location={s.location} mode={s.mode} path={`/sessions/${s.id}/location`} onChange={onChange} ask={asked} />
+      )}
+      {joinable && !joined && needsLink && asked > 0 && (
+        <p className="error" role="alert">
+          {t(hostAdds ? 'The host has not added a meeting link yet. Try again soon.' : 'Add a meeting link first, then join.')}
+        </p>
       )}
       <div className="row">
-        {learner && happened && now < start && <Link to={`/quiz/pre?session=${s.id}`}>{t('Pre-quiz')}</Link>}
-        {learner && happened && now >= end && !s.settled && <Link to={`/quiz/post?session=${s.id}`}>{t('Post-quiz')}</Link>}
-        {s.status === 'scheduled' && now < start && (
-          <button type="button" className="secondary" onClick={cancel}>{t('Cancel session')}</button>
+        {joinable && (joined
+          ? <span className="ok" role="status">✓ {t('Joined')}</span>
+          : <button type="button" onClick={join}>{t('Join session')}</button>)}
+        {canEnd && s.end_asked_by !== user.id && (
+          <button type="button" className="secondary" onClick={() => send('end')}>{t('End session')}</button>
+        )}
+        {learner && happened && now < began && <Link to={`/quiz/pre?session=${s.id}`}>{t('Pre-quiz')}</Link>}
+        {learner && happened && now >= quizFrom && now < end && <Link to={`/quiz/post?session=${s.id}`}>{t('Post-quiz')}</Link>}
+        {s.status === 'scheduled' && now < began && (
+          <button type="button" className="secondary" onClick={() => send('cancel')}>{t('Cancel session')}</button>
         )}
         <Safety userId={otherId} name={other} sessionId={s.id} teaching={!learner} onBlocked={onChange} />
       </div>
       {error && <p className="error" role="alert">{t(error)}</p>}
-      {!cancelled && !s.settled && !mine && now >= start && (
+      {!cancelled && !s.settled && !mine && now >= end && (
         <Confirm session={s} learner={learner} other={other} onDone={onChange} />
       )}
     </li>
@@ -408,18 +466,38 @@ export default function Sessions() {
     [],
   )
   useEffect(() => { load() }, [load])
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    // redraws so buttons appear on time; the server is asked only on focus, so an idle login still runs out
+    const timer = setInterval(() => setTick((n) => n + 1), 15000)
+    addEventListener('focus', load)
+    return () => {
+      clearInterval(timer)
+      removeEventListener('focus', load)
+    }
+  }, [load])
 
   if (error) return <p className="error">{t(error)}</p>
   if (!data) return <p>{t('Loading…')}</p>
 
-  const over = (s) => s.status === 'cancelled' || new Date(s.starts_at).getTime() + s.hours * 3600000 <= Date.now()
-  const lists = [
-    ['Upcoming', data.sessions.filter((s) => !over(s))],
-    ['Past', data.sessions.filter(over).reverse()],
-  ]
+  const over = (s) => s.status === 'cancelled' || new Date(s.ends_at) <= new Date()
+  const list = (title, sessions) => sessions.length > 0 && (
+    <>
+      <h2>{t(title)}</h2>
+      <ul className="list">
+        {sessions.map((s) => <Session key={s.id} session={s} names={data.names} onChange={load} />)}
+      </ul>
+    </>
+  )
 
   return (
     <section className="card">
+      {list('Current and upcoming', data.sessions.filter((s) => !over(s)))}
+      <p className="muted">
+        {t('Take the pre-quiz before a session starts and the post-quiz in its last minutes.')}
+      </p>
+
+      <h2>{t('Book a session')}</h2>
       <p className="muted">
         {t('Credits you can spend: {credits}. A student teacher costs 1 per hour, a teacher account has its own price, and swaps are free.', { credits: data.balance })}{' '}
         <Link to="/shop">{t('Shop')}</Link>
@@ -427,25 +505,14 @@ export default function Sessions() {
       {data.starterDue && (
         <p className="warn">{t('Verify your college to get your 3 starter credits.')} <Link to="/profile">{t('Profile')}</Link></p>
       )}
-      <h2>{t('Book a session')}</h2>
       {data.booking.options.length > 0
         ? <Booking booking={data.booking} names={data.names} onBooked={load} />
         : <p className="muted">{t('You can book once a teacher accepts your request.')} <Link to="/matches">{t('Matches')}</Link></p>}
 
       <Groups names={data.names} version={data.sessions} onChange={load} />
 
-      <p className="muted">
-        {t('Take the pre-quiz before a session starts and the post-quiz after it ends. Credits move only when both are done.')}
-      </p>
       {data.sessions.length === 0 && <p>{t('No sessions yet.')}</p>}
-      {lists.map(([title, sessions]) => sessions.length > 0 && (
-        <div key={title}>
-          <h2>{t(title)}</h2>
-          <ul className="list">
-            {sessions.map((s) => <Session key={s.id} session={s} names={data.names} onChange={load} />)}
-          </ul>
-        </div>
-      ))}
+      {list('Past', data.sessions.filter(over).reverse())}
       {data.teaching.topics.length > 0 && (
         <>
           <h2>{t('Your teaching scores')}</h2>

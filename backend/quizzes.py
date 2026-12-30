@@ -28,11 +28,11 @@ from .api import SUBTOPICS, load_skills, mastery_of
 from .auth import admin_required, json_body, login_required
 from .generator import (DIFFICULTIES, PROVIDERS, GenerationError, chosen_provider, clean_question,
                         generate_questions)
-from .ledger import is_settled
+from .ledger import SUBMIT_GRACE, is_settled
 from .models import (LearningSession, Mastery, Question, Quiz, QuizAttempt, Skill, User,
                      Setting, db, locked, now, utc_now)
 from .progress import record_after
-from .sessions import finish, locked_session
+from .sessions import finish, locked_session, start_early
 
 bp = Blueprint("quizzes", __name__, url_prefix="/api")
 
@@ -147,15 +147,17 @@ def review_question(question_id):
 
 # ---- quizzes --------------------------------------------------------------------------------
 
-def check_window(s, kind):
-    """A pre-quiz is taken before the session starts, a post-quiz after it ends."""
+def check_window(s, kind, grace=timedelta(0)):
+    """A pre-quiz is taken before the session starts, a post-quiz in the timed minutes that end it."""
     if s.status == "cancelled" or s.status.startswith("no_show"):
         abort(409, "this session did not take place")
-    if kind == "pre" and utc_now() >= s.starts_at:
+    if kind == "pre" and utc_now() >= s.began_at:
         abort(409, "the pre-quiz closed when the session started")
     if kind == "post":
-        if utc_now() < s.starts_at + timedelta(hours=s.hours):
-            abort(409, "the post-quiz opens when the session ends")
+        if utc_now() < s.quiz_opens_at:
+            abort(409, "the post-quiz opens at the end of the session")
+        if utc_now() > s.quiz_closes_at + grace:
+            abort(409, "the time for the post-quiz is over")
         if not QuizAttempt.query.filter_by(session_id=s.id, user_id=s.learner_id, kind="pre").first():
             abort(409, "there is no pre-quiz for this session, so it can't have a post-quiz")
 
@@ -277,7 +279,10 @@ def quiz_json(quiz):
     """What the person taking the quiz sees: no answers."""
     questions = [db.session.get(Question, i) for i in quiz.question_ids]
     kind = "teach" if quiz.teaching else "unified" if quiz.subtopics else quiz.kind
+    left = (db.session.get(LearningSession, quiz.session_id).quiz_closes_at - utc_now()
+            if quiz.kind == "post" else None)
     return dict(id=quiz.id, kind=kind, skill=quiz.skill_id, session_id=quiz.session_id,
+                seconds_left=None if left is None else max(0, int(left.total_seconds())),
                 exam=exam_on(quiz), started=quiz.strikes is not None, strikes=quiz.strikes or 0,
                 questions=[dict(id=q.id, difficulty=q.difficulty, prompt=q.prompt,
                                 options=[q.options[i] for i in option_order(quiz.id, q)])
@@ -383,13 +388,14 @@ def submit_quiz(quiz_id):
         abort(404, "no such quiz")
     questions = [db.session.get(Question, i) for i in quiz.question_ids]
     if (not isinstance(answers, list) or len(answers) != len(questions)
-            or not all(type(a) is int and 0 <= a < len(q.options) for a, q in zip(answers, questions))):
+            or not all(a is None and quiz.kind == "post" or type(a) is int and 0 <= a < len(q.options)
+                       for a, q in zip(answers, questions))):
         abort(400, "send one option number for every question")
     if exam_on(quiz) and quiz.strikes is None:
         abort(409, "the exam has not been started")
     s = locked_session(quiz.session_id) if quiz.session_id else None
     if s:
-        check_window(s, quiz.kind)
+        check_window(s, quiz.kind, grace=SUBMIT_GRACE)
         if QuizAttempt.query.filter_by(session_id=s.id, user_id=g.user.id, kind=quiz.kind).first():
             abort(409, f"you have already taken this {quiz.kind}-quiz")
     # claiming the quiz takes SQLite's write lock, so a double submit can't count twice
@@ -398,7 +404,7 @@ def submit_quiz(quiz_id):
         abort(409, VOIDED if (quiz.strikes or 0) >= EXAM_STRIKES else "this quiz has already been answered")
 
     # a question the reviewer has since rejected may be wrong, so it doesn't count
-    graded = [(q, option_order(quiz.id, q)[a] == q.answer_index)  # a is the position the student saw
+    graded = [(q, a is not None and option_order(quiz.id, q)[a] == q.answer_index)  # a: the position they saw
               for q, a in zip(questions, answers) if q.status == "approved"]
     if quiz.teaching:  # pass or fail only: no attempts recorded and mastery as it was
         quiz.passed = sum(correct for _, correct in graded) >= TEACH_PASS
@@ -421,7 +427,10 @@ def submit_quiz(quiz_id):
         else:
             row.p_known = p_known
     db.session.flush()
+    if quiz.kind == "pre":
+        start_early(s)  # both may already be waiting for it
     if quiz.kind == "post":  # now, not at confirmation: by then later sessions may have added to it
+        s.ended_at = min(utc_now(), s.ends_at)  # the quiz was the last thing the session was waiting for
         record_after(s)
     # a post-quiz can be the last thing a confirmed session was waiting for
     if quiz.kind == "post" and s.learner_confirmed and s.teacher_confirmed and not is_settled(s.id):

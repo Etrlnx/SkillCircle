@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api.js'
+import { useAuth } from '../App.jsx'
 import Calendar from '../Calendar.jsx'
 import { useT } from '../i18n.js'
 
@@ -15,8 +16,33 @@ function Tiles({ items }) {
   )
 }
 
+// what a new user does before their first session: [key in /dashboard's setup, text, page]
+const STEPS = [
+  ['verified', 'Verify your college', '/profile'], ['free_times', 'Set your free times', '/profile'],
+  ['quiz', 'Take a quiz', '/skills'], ['match', 'Find a match', '/matches'],
+]
+
+// Gone once every step is done.
+function Checklist({ done }) {
+  const t = useT()
+  if (STEPS.every(([key]) => done[key])) return null
+  return (
+    <section className="card">
+      <h2>{t('Getting started')}</h2>
+      <ol className="list">
+        {STEPS.map(([key, text, to]) => (
+          <li key={key}>
+            {done[key] ? <span className="muted">✓ {t(text)} · {t('Done')}</span> : <Link to={to}>{t(text)}</Link>}
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
 export default function Dashboard() {
   const t = useT()
+  const { user } = useAuth()
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
 
@@ -42,6 +68,7 @@ export default function Dashboard() {
 
   return (
     <>
+      {user.role !== 'admin' && <Checklist done={me.setup} />}
       <section className="card">
         <p className="streak">🔥 {t('{count}-week streak', { count: me.streak })}</p>
         <p className="muted">

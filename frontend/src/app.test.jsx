@@ -1,10 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { api } from './api.js'
 import App from './App.jsx'
 import Calendar from './Calendar.jsx'
 import { STRINGS } from './i18n.js'
+import Quiz from './pages/Quiz.jsx'
 import { atNight, fits, freeTimes, slotKey } from './pages/Sessions.jsx'
 import StudyPlan from './pages/StudyPlan.jsx'
 
@@ -174,14 +175,79 @@ test('credits are added only after the demo payment page, which sends no payment
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   const bought = () => fetch.mock.calls.filter(([url]) => url === '/api/shop/buy')
   open('/shop')
-  fireEvent.click(await screen.findByRole('button', { name: 'Buy for ₹300' }))
+  fireEvent.click(await screen.findByRole('button', { name: /^10 credits.*₹270.*10% off$/ }))
   fireEvent.click(screen.getByLabelText('Credit or debit card'))
   expect(screen.getByLabelText('Card number').readOnly).toBe(true)
   expect(bought()).toHaveLength(0)
-  fireEvent.click(screen.getByRole('button', { name: 'Pay ₹300' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Pay ₹270' }))
   await screen.findByRole('alert') // refused: still on the payment page
   answers['/shop/buy'] = [200, { ...shop, balance: 13, free: 13 }]
-  fireEvent.click(screen.getByRole('button', { name: 'Pay ₹300' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Pay ₹270' }))
   await screen.findByText('Payment complete: 10 credits added.')
   expect(JSON.parse(bought()[1][1].body)).toEqual({ credits: 10 })
+
+  // without test mode both pages are only a show: nothing reaches the server
+  cleanup()
+  answers['/shop'] = [200, { ...shop, test_mode: false }]
+  open('/shop')
+  expect((await screen.findAllByText('10% off'))).toHaveLength(3) // 3, 10 and 30 to buy; never 1 credit or a cash-out
+  fireEvent.click(await screen.findByRole('button', { name: /^30 credits.*₹810.*10% off$/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Pay ₹810' }))
+  await screen.findByText(/^Demo complete/)
+  fireEvent.click(screen.getByRole('button', { name: '30 credits ₹450' }))
+  expect(screen.queryByLabelText('Credit or debit card')).toBe(null)
+  fireEvent.click(screen.getByRole('button', { name: 'Cash out ₹450' }))
+  await screen.findByText(/^Demo complete/)
+  expect(fetch.mock.calls.filter(([, sent]) => sent?.method === 'POST')).toHaveLength(2) // the two purchases above
+})
+
+test('a post-quiz sends what is answered when its time runs out', async () => {
+  answers['/quizzes'] = [201, { id: 7, kind: 'post', exam: false, strikes: 0, seconds_left: 0,
+    questions: [{ id: 1, prompt: 'Which?', options: ['a', 'b'] }] }]
+  render(
+    <MemoryRouter initialEntries={['/quiz/post?session=3']}>
+      <Routes><Route path="/quiz/:kind" element={<Quiz />} /></Routes>
+    </MemoryRouter>,
+  )
+  await waitFor(() => expect(fetch.mock.calls.some(([url]) => url === '/api/quizzes/7/answers')).toBe(true))
+  const [, sent] = fetch.mock.calls.find(([url]) => url === '/api/quizzes/7/answers')
+  expect(JSON.parse(sent.body)).toEqual({ answers: [null] })
+})
+
+test('joining asks for a missing meeting link first, then shows Joined, above the booking form', async () => {
+  const at = (minutes) => new Date(Date.now() + minutes * 60000).toISOString()
+  const session = { id: 5, learner_id: 1, teacher_id: 2, learner: 'A', teacher: 'Ben', skill: 'sql', status: 'scheduled',
+    mode: 'online', location: '', hours: 1, starts_at: at(-10), began_at: at(-10), quiz_opens_at: at(40), ends_at: at(50),
+    learner_joined: false, teacher_joined: false }
+  Object.assign(answers, {
+    '/auth/me': [200, { id: 1, email: 'a@b.in', name: 'A', role: 'student', email_confirmed: true, languages: ['english'] }],
+    '/sessions': [200, [session]], '/skills': [200, [{ id: 'sql', name: 'SQL' }]], '/teaching-scores': [200, { topics: [] }],
+    '/booking-options': [200, { options: [], max_hours: 4 }], '/groups': [200, { groups: [], host_skills: [], min_seats: 3 }],
+    '/dashboard': [200, {}], '/notifications': [200, { unread: 0, items: [] }], '/credits': [200, { balance: 3, committed: 0 }] })
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('open', vi.fn())
+  const joins = () => fetch.mock.calls.filter(([url]) => url === '/api/sessions/5/join')
+  open('/sessions')
+  const button = await screen.findByRole('button', { name: 'Join session' })
+  const booking = screen.getByRole('heading', { name: 'Book a session' })
+  expect(button.compareDocumentPosition(booking) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+  fireEvent.click(button)
+  expect((await screen.findByRole('alert')).textContent).toBe('Add a meeting link first, then join.')
+  expect(document.activeElement).toBe(screen.getByLabelText('Meeting link'))
+  expect(joins()).toHaveLength(0)
+
+  const linked = { ...session, location: 'https://meet.example/x' }
+  answers['/sessions/5/location'] = [200, linked]
+  answers['/sessions'] = [200, [linked]]
+  fireEvent.change(screen.getByLabelText('Meeting link'), { target: { value: linked.location } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByRole('link', { name: linked.location })
+  expect(screen.queryByRole('alert')).toBe(null)
+  answers['/sessions/5/join'] = [200, {}]
+  answers['/sessions'] = [200, [{ ...linked, learner_joined: true }]]
+  fireEvent.click(screen.getByRole('button', { name: 'Join session' }))
+  await screen.findByText(/Joined/)
+  expect(window.open).toHaveBeenCalledWith(linked.location, '_blank', 'noopener,noreferrer')
+  expect(screen.queryByRole('button', { name: 'Join session' })).toBe(null)
 })

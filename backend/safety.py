@@ -79,7 +79,7 @@ def sever(user_id, other_id):
     for r in MatchRequest.query.filter(between(MatchRequest), MatchRequest.status.in_(("pending", "accepted"))):
         r.status = "cancelled"
     for s in LearningSession.query.filter(between(LearningSession), LearningSession.status == "scheduled",
-                                          LearningSession.starts_at > utc_now()):
+                                          LearningSession.started_at.is_(None), LearningSession.starts_at > utc_now()):
         s.status = "cancelled"
     for cycle_id in shared_cycles(user_id, other_id):
         cycle = db.session.get(ExchangeCycle, cycle_id)
@@ -173,7 +173,7 @@ def refund_state(session_id):
     if is_refunded(s.id):
         return "done"
     # a swap session costs nothing, and one that hasn't started is cancelled instead
-    return "open" if s.cycle_id is None and s.status != "cancelled" and s.starts_at <= utc_now() else None
+    return "open" if s.cycle_id is None and s.status != "cancelled" and s.began_at <= utc_now() else None
 
 
 def ticket_json(r):

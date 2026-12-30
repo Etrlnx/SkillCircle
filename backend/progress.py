@@ -13,9 +13,10 @@ from core.teaching import MIN_SESSIONS, learning_gain, teaching_score
 
 from .api import load_skills, mastery_of
 from .auth import login_required
-from .ledger import POST_QUIZ_GRACE, is_refunded, paid_sessions
-from .models import (CreditEntry, LearningSession, Quiz, QuizAttempt, Review, Skill,
-                     SkillOffered, TopicDecision, User, account_of, db, utc_now)
+from .ledger import SUBMIT_GRACE, is_refunded, paid_sessions
+from .models import (Availability, CreditEntry, ExchangeCycleMember, LearningSession, Mastery, MatchRequest, Quiz,
+                     QuizAttempt, Review, Skill, SkillOffered, TopicDecision, User, Verification, account_of, db,
+                     utc_now)
 
 bp = Blueprint("progress", __name__, url_prefix="/api")
 
@@ -81,7 +82,7 @@ def progress_made(s, started_from):
     if taken:
         return s.hours, None if s.mastery_after is None else s.mastery_after - started_from
     voided = Quiz.query.filter(Quiz.session_id == s.id, Quiz.kind == "post", Quiz.submitted_at.is_not(None)).first()
-    late = utc_now() > s.starts_at + timedelta(hours=s.hours) + POST_QUIZ_GRACE
+    late = utc_now() > s.quiz_closes_at + SUBMIT_GRACE
     return s.hours, 0.0 if voided or late else None
 
 
@@ -180,6 +181,22 @@ def progress():
     return jsonify([topic_state(uid, t, tree, mastery) for t in sorted(topics)])
 
 
+def setup_of(uid):
+    """Which first steps the user has done, for the dashboard's checklist. A request that was declined or
+    cancelled is no match, unless it led to a session."""
+    def has(query):
+        return query.first() is not None
+
+    return dict(
+        verified=db.session.get(Verification, uid) is not None,
+        free_times=has(Availability.query.filter_by(user_id=uid)),
+        quiz=has(Mastery.query.filter_by(user_id=uid)),
+        match=has(MatchRequest.query.filter((MatchRequest.learner_id == uid) | (MatchRequest.teacher_id == uid),
+                                            MatchRequest.status.in_(("pending", "accepted"))))
+        or has(ExchangeCycleMember.query.filter_by(user_id=uid, accepted=True))
+        or has(LearningSession.query.filter((LearningSession.learner_id == uid) | (LearningSession.teacher_id == uid))))
+
+
 @bp.get("/dashboard")
 @login_required
 def dashboard():
@@ -193,7 +210,7 @@ def dashboard():
         LearningSession.status == "scheduled", LearningSession.starts_at > utc_now()).count()
     streak, this_week = streaks_of([uid])[uid]
     return jsonify(
-        streak=streak, active_this_week=this_week, upcoming=upcoming,
+        setup=setup_of(uid), streak=streak, active_this_week=this_week, upcoming=upcoming,
         sessions_learned=len(learned), hours_learned=sum(s.hours for s in learned),
         sessions_taught=len(taught), hours_taught=clock_hours(taught),
         students=len({s.learner_id for s in taught}),

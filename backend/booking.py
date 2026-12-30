@@ -94,7 +94,8 @@ def clashes(user_id, starts_at, hours):
         LearningSession.starts_at < starts_at + timedelta(hours=hours))
     hosted = GroupSession.query.filter(GroupSession.teacher_id == user_id, GroupSession.status != "cancelled",
                                        GroupSession.starts_at < starts_at + timedelta(hours=hours))
-    return any(s.starts_at + timedelta(hours=s.hours) > starts_at for s in (*booked, *hosted))
+    return (any(s.ends_at > starts_at for s in booked)
+            or any(s.starts_at + timedelta(hours=s.hours) > starts_at for s in hosted))
 
 
 @bp.get("/booking-options")

@@ -47,7 +47,7 @@ def add_reminders():
             ~(LearningSession.learner_confirmed & LearningSession.teacher_confirmed)):
         if s.status == "scheduled" and now < s.starts_at:
             due += [(s.learner_id, "reminder", s), (s.teacher_id, "reminder", s)]
-        elif s.starts_at + timedelta(hours=s.hours) <= now and not is_settled(s.id):
+        elif s.ends_at <= now and not is_settled(s.id):
             due += [(user_id, "reminder_confirm", s) for user_id, confirmed in
                     ((s.learner_id, s.learner_confirmed), (s.teacher_id, s.teacher_confirmed)) if not confirmed]
     due += warnings_due()

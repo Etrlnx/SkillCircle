@@ -23,13 +23,14 @@ from .safety import blocked, name_of
 bp = Blueprint("sessions", __name__, url_prefix="/api")
 
 MAX_LOCATION, MAX_COMMENT = 200, 1000
+JOIN_EARLY = timedelta(minutes=30)
 OUTCOMES = ("completed", "no_show_learner", "no_show_teacher", "no_show_both")
 
 
 def cancel_upcoming(by, *where):
     """Call off the matching sessions that haven't started, and tell everyone in them but `by`, without a
     reason. Reserved credits are freed. The caller commits."""
-    for s in LearningSession.query.filter(LearningSession.status == "scheduled",
+    for s in LearningSession.query.filter(LearningSession.status == "scheduled", LearningSession.started_at.is_(None),
                                           LearningSession.starts_at > utc_now(), *where):
         s.status = "cancelled"
         for user_id in {s.learner_id, s.teacher_id} - {by}:
@@ -61,7 +62,7 @@ def review_json(s):
 
 def exam_locked(s):
     """The teacher's choice is fixed once the learner has been issued the pre-quiz, or the session is on."""
-    return (s.status != "scheduled" or s.starts_at <= utc_now()
+    return (s.status != "scheduled" or s.began_at <= utc_now()
             or Quiz.query.filter_by(session_id=s.id, kind="pre").first() is not None)
 
 
@@ -93,7 +94,11 @@ def session_json(s):
                 starts_at=s.starts_at.isoformat() + "Z", hours=s.hours, mode=s.mode, location=s.location,
                 status=s.status, learner_confirmed=s.learner_confirmed, teacher_confirmed=s.teacher_confirmed,
                 swap=s.cycle_id is not None, price=price_json(s), group=s.group_id is not None, quiz_scores=quiz_scores(s) if g.user.id == s.teacher_id else None, settled=is_settled(s.id), refunded=is_refunded(s.id), review=review_json(s),
-                exam=s.exam, exam_locked=exam_locked(s))
+                exam=s.exam, exam_locked=exam_locked(s),
+                began_at=s.began_at.isoformat() + "Z", quiz_opens_at=s.quiz_opens_at.isoformat() + "Z",
+                ends_at=s.ends_at.isoformat() + "Z", quiz_minutes=s.quiz_time.total_seconds() / 60,
+                learner_joined=s.learner_joined_at is not None, teacher_joined=s.teacher_joined_at is not None,
+                end_asked_by=s.end_asked_by)
 
 
 def locked_session(session_id):
@@ -184,10 +189,73 @@ def meeting_place(location, mode):
 def cancel_session(session_id):
     """Either person may call off a session that hasn't started; reserved credits are freed."""
     s = own_session(session_id)
-    if s.status != "scheduled" or s.starts_at <= utc_now():
+    if s.status != "scheduled" or s.began_at <= utc_now():
         abort(409, "only a session that hasn't started can be cancelled")
     s.status = "cancelled"
     notify_session(s.teacher_id if g.user.id == s.learner_id else s.learner_id, "session_cancelled", s)
+    db.session.commit()
+    return jsonify(session_json(s))
+
+
+def start_early(s):
+    """A 1-to-1 session starts before its time once both are in and the pre-quiz is done (starting closes it),
+    unless either of them is still in another session: only one runs at a time."""
+    now = utc_now()
+    if (s.group_id or s.started_at or s.status != "scheduled" or now >= s.starts_at
+            or not (s.learner_joined_at and s.teacher_joined_at)
+            or not QuizAttempt.query.filter_by(session_id=s.id, user_id=s.learner_id, kind="pre").first()):
+        return
+    people = (s.learner_id, s.teacher_id)
+    others = LearningSession.query.filter(
+        LearningSession.id != s.id, LearningSession.status == "scheduled",
+        LearningSession.learner_id.in_(people) | LearningSession.teacher_id.in_(people))
+    if not any(o.began_at <= now < o.ends_at for o in others):
+        s.started_at = now
+
+
+@bp.post("/sessions/<int:session_id>/join")
+@login_required
+def join_session(session_id):
+    """Either person, from 30 minutes before the start until the end. A group's host joins every seat at once."""
+    from .groups import close_small_groups  # here, as groups imports this module
+
+    close_small_groups()  # before the lock, as it commits
+    s = own_session(session_id)
+    now = utc_now()
+    if s.status != "scheduled" or now >= s.ends_at:
+        abort(409, "this session is closed")
+    if now < s.starts_at - JOIN_EARLY:
+        abort(409, "you can join from 30 minutes before the start")
+    if g.user.id == s.learner_id:
+        s.learner_joined_at = s.learner_joined_at or now
+    else:
+        seats = LearningSession.query.filter_by(group_id=s.group_id, status="scheduled") if s.group_id else [s]
+        for seat in seats:
+            seat.teacher_joined_at = seat.teacher_joined_at or now
+    start_early(s)
+    db.session.commit()
+    return jsonify(session_json(s))
+
+
+@bp.post("/sessions/<int:session_id>/end")
+@login_required
+def end_session(session_id):
+    """Finish teaching early, once both ask to. The post-quiz opens then, and the session ends when it is
+    submitted or its time is up; with no pre-quiz there is no post-quiz, so it ends at once."""
+    s = own_session(session_id)
+    now = utc_now()
+    if s.group_id:
+        abort(409, "a group session runs to its scheduled end")
+    if s.status != "scheduled" or not s.began_at <= now < min(s.quiz_opens_at, s.ends_at):
+        abort(409, "only a session that is still being taught can be ended")
+    if not (s.learner_joined_at and s.teacher_joined_at):
+        abort(409, "both people must join before the session can be ended early")
+    if s.end_asked_by in (None, g.user.id):
+        s.end_asked_by = g.user.id
+    elif QuizAttempt.query.filter_by(session_id=s.id, user_id=s.learner_id, kind="pre").first():
+        s.teaching_ended_at = now
+    else:
+        s.ended_at = now
     db.session.commit()
     return jsonify(session_json(s))
 
@@ -200,7 +268,7 @@ def set_location(session_id):
     from .groups import move_group  # here, as groups imports this module
 
     s = own_session(session_id)
-    if s.status != "scheduled" or s.starts_at + timedelta(hours=s.hours) <= utc_now():
+    if s.status != "scheduled" or s.ends_at <= utc_now():
         abort(409, "this session is closed")
     location = meeting_place(json_body().get("location"), s.mode)
     if s.group_id:
@@ -250,8 +318,8 @@ def confirm_session(session_id):
         abort(400, f"outcome must be one of {', '.join(OUTCOMES)}")
     if s.status == "cancelled" or is_settled(s.id):
         abort(409, "this session is closed")
-    if s.starts_at > utc_now():
-        abort(409, "this session hasn't started yet")
+    if s.ends_at > utc_now():
+        abort(409, "this session hasn't ended yet")
     is_learner = g.user.id == s.learner_id
     other_confirmed = s.teacher_confirmed if is_learner else s.learner_confirmed
     theirs = answer_of(s, s.teacher_id if is_learner else s.learner_id, other_confirmed)

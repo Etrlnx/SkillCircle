@@ -112,6 +112,13 @@ CREATE INDEX ix_exchange_cycle_members_user_id ON exchange_cycle_members (user_i
 CREATE INDEX ix_notifications_user_id ON notifications (user_id);
 CREATE INDEX ix_study_plans_user_id ON study_plans (user_id);
 CREATE INDEX ix_blocks_blocked_id ON blocks (blocked_id)
+""", """
+ALTER TABLE sessions ADD COLUMN learner_joined_at DATETIME;
+ALTER TABLE sessions ADD COLUMN teacher_joined_at DATETIME;
+ALTER TABLE sessions ADD COLUMN started_at DATETIME;
+ALTER TABLE sessions ADD COLUMN end_asked_by INTEGER;
+ALTER TABLE sessions ADD COLUMN teaching_ended_at DATETIME;
+ALTER TABLE sessions ADD COLUMN ended_at DATETIME
 """]
 VERSION = len(MIGRATIONS)
 

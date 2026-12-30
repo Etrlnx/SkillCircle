@@ -30,7 +30,9 @@ teacher receives exactly what the learner paid: no rating multiplier, earning ca
 ## Credit shop
 
 - **Buy:** 1 credit costs ₹30. **No payment is built.** With `SHOP_TEST_MODE=1` a demo payment
-  page with fixed sample details adds credits free of charge; without it, buying is off. Never pay real money for a cash-out from a test-mode site.
+  page with fixed sample details adds credits free of charge; without it, buying is off and the page changes nothing.
+  Packs of 1, 3, 10 and 30 credits; all but the single credit are shown at 10% off. Cash-out has the same demo page for anyone with
+  nothing to cash out. Never pay real money for a cash-out from a test-mode site.
 - **Cash out:** verified teacher accounts only, at ₹15 a credit, and only credits earned by teaching (including
   bonuses). Bought and starter credits, refunded sessions and sessions under an open help ticket do not count.
 - Earnings can be cashed out **14 days** after they arrive, leaving time to complain and refund.
@@ -121,7 +123,7 @@ a new order.
 | Placement length | 10 questions. 5 for Spanish, Japanese, guitar, music theory, public speaking, Figma, UI/UX and Photoshop. 20 for Machine Learning, Deep Learning, NLP and Computer Vision (4 or more skills underneath), 8 of them hard. A long quiz opens once 10 questions are approved |
 | Retake | 3 placements per skill in any 7 days, voided ones included. After a score of half or less, the next placement repeats the questions missed and fills up with others, new ones first. Above half, it is a fresh draw |
 | Practice | Always the same 5 questions of a skill (its first 5 approved). Not scored; shows answers and explanations. Placement and session quizzes avoid them while the bank has enough others; if an open quiz uses any, practice waits until it is submitted |
-| Session quizzes | The pre-quiz closes when the session starts and the post-quiz opens when it ends. Questions not asked before come first |
+| Session quizzes | The pre-quiz closes when the session starts. The post-quiz takes the last minutes of the session on a timer ([Joining and ending](#joining-and-ending)). Questions not asked before come first |
 | Exam mode | Always on for a placement; a teacher can turn it on for a session's two quizzes until the pre-quiz is opened; a student can switch it on and off in practice |
 | Strikes | One per switch of tab or window or exit from fullscreen, and one for leaving an exam and coming back. The 5th voids the attempt: nothing is graded, mastery does not change and the next placement ignores it. In practice it only closes the quiz |
 
@@ -147,7 +149,7 @@ skill-tree topic. Nothing outside the app is tracked.
 | Starter credits | 3 on [college verification](#college-verification), so new students can book their first sessions |
 | Earning cap | 10 credits per week |
 | Same-pair limit | From the 4th session in 30 days between the same teacher and learner in the same direction, the multiplier is halved (whichever order they are confirmed in) |
-| Credit-eligible sessions | Hours confirmed by both, with a pre- and post-quiz. A session with no pre-quiz by its start, or no post-quiz 48 h after its end, is paid anyway but not counted in the teaching score |
+| Credit-eligible sessions | Hours confirmed by both, with a pre- and post-quiz. A session with no pre-quiz by its start, or no post-quiz by the time its timer runs out, is paid anyway but not counted in the teaching score |
 | Storage | Whole numbers of 1/32 credit, the smallest step these rules can produce, so sums are exact |
 | No-show | The absent person loses 1 credit; the other is refunded |
 | Exchange cycles | Credit-neutral: no credits move while nobody is more than 4 h ahead of what they have taught ([Matching (rule-based)](#matching-rule-based)) |
@@ -169,7 +171,7 @@ or cancelled, its hours stay reserved out of the learner's balance.
 |---|---|---|
 | Mastered | Mastery ≥ 0.85 | Graduated: can't book learner sessions in the topic; prompted to teach it for credits |
 | Stuck | Hours ≥ expected hours and mastery rose < 0.1 over the last 3 sessions | The app shows weak prerequisites, regenerates the study plan and suggests another teacher. New sessions unlock after the learner passes the weakest prerequisite's quiz (mastery ≥ 0.85); with no weak prerequisite, booking stays open. |
-| Warned | A session after the expected hours that raised mastery by < 0.1, had no post-quiz 48 hours after it ended (or a voided one), or that the learner did not attend. Cancelled sessions and teacher no-shows don't count. A session starts from the mastery at booking or the best result of an earlier one, whichever is higher, so booking ahead earns nothing | The learner is told each time. The third blocks the topic: no more requests or bookings. The teacher sees the learner's quiz scores and can recommend blocking sooner; an admin decides. The learner can appeal with a help ticket. |
+| Warned | A session after the expected hours that raised mastery by < 0.1, had no post-quiz when its time ran out (or a voided one), or that the learner did not attend. Cancelled sessions and teacher no-shows don't count. A session starts from the mastery at booking or the best result of an earlier one, whichever is higher, so booking ahead earns nothing | The learner is told each time. The third blocks the topic: no more requests or bookings. The teacher sees the learner's quiz scores and can recommend blocking sooner; an admin decides. The learner can appeal with a help ticket. |
 
 ## Matching (rule-based)
 
@@ -288,6 +290,19 @@ only matched again after someone leaves.
 A session nobody confirms keeps the learner's credits reserved until an admin settles or cancels it from
 the admin page. The same happens if a no-show penalty has eaten into the reserved credits, so the learner
 can no longer pay.
+
+## Joining and ending
+
+| Rule | MVP value |
+|---|---|
+| Join | Each person can join from 30 minutes before the start until the session ends. An online session needs its meeting link first: Join asks for it, and opens it once it is there |
+| Early start | A 1-to-1 session starts early once both have joined and the pre-quiz is done, if neither is in another session. The booked hours then run from that moment |
+| One at a time | Only one session of a person runs at once; the 30 minutes before the next one don't count |
+| Post-quiz time | The last 10 minutes of a 1-hour session, 5 more for each further hour (2 h: 15) and 5 fewer per hour less (30 min: 7.5). It comes out of the booked hours |
+| Timer | Answers picked when the time runs out are sent as they are. With nothing sent, the post-quiz is missed |
+| End early | Both press "End session". The post-quiz opens at once with the same timer; with no pre-quiz the session ends at once. The price stays that of the booked hours |
+| End | The session ends when the post-quiz is submitted or its time is up. Only then can either person say what happened and the learner rate |
+| Groups | Join works for every seat (the host joins all at once), but a group neither starts nor ends early |
 
 ## Trust and safety
 

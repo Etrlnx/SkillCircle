@@ -4,7 +4,7 @@ from itertools import count
 
 from backend.ledger import balance
 from backend.models import (CreditEntry, LearningSession, Mastery, MatchRequest, Question, QuizAttempt,
-                            User, db, grant_teaching_pass)
+                            User, db, grant_teaching_pass, utc_now)
 from backend.sessions import finish
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 from backend.upkeep import run_due
@@ -55,11 +55,104 @@ def start(app, session_id):
         db.session.commit()
 
 
-def just_ended(app, session_id):
-    """An hour-or-two session that ended today with the pre-quiz taken: the post-quiz can still arrive."""
+def move(app, session_id, minutes):
+    """Put the session's start this many minutes from now (negative: in the past)."""
+    with app.app_context():
+        db.session.get(LearningSession, session_id).starts_at = utc_now() + timedelta(minutes=minutes)
+        db.session.commit()
+
+
+def pre_quiz(app, session_id):
+    """Stand-in for M4: the learner's pre-quiz."""
     with app.app_context():
         s = db.session.get(LearningSession, session_id)
-        s.starts_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=5)
+        q = Question(skill_id="pandas", difficulty="easy", prompt="pre?", options=["a", "b"], answer_index=0)
+        db.session.add(q)
+        db.session.flush()
+        db.session.add(QuizAttempt(user_id=s.learner_id, skill_id="pandas", question_id=q.id, session_id=s.id,
+                                   kind="pre", correct=True))
+        db.session.commit()
+
+
+def join(client, session_id):
+    return client.post(f"/api/sessions/{session_id}/join")
+
+
+def end(client, session_id):
+    return client.post(f"/api/sessions/{session_id}/end")
+
+
+def at(stamp):
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+
+
+def test_join_opens_half_an_hour_early_and_starts_early_with_both_in(app):
+    learner, teacher, a, b = people(app)
+    sid = book(learner, b).json["id"]
+    move(app, sid, 45)
+    assert join(learner, sid).status_code == 409
+    move(app, sid, 20)
+    assert join(learner, sid).json["learner_joined"] is True
+    waiting = join(teacher, sid).json                               # no pre-quiz yet, so it can't start
+    assert waiting["began_at"] == waiting["starts_at"]
+    pre_quiz(app, sid)
+    s = join(learner, sid).json
+    assert at(s["began_at"]) < at(s["starts_at"])
+    assert at(s["ends_at"]) - at(s["began_at"]) == timedelta(hours=1)
+    assert learner.post(f"/api/sessions/{sid}/cancel").status_code == 409
+
+
+def test_no_early_start_while_another_session_is_running(app):
+    learner, teacher, a, b = people(app)
+    running, next_one = book(learner, b).json["id"], book(learner, b).json["id"]
+    move(app, running, -40)
+    move(app, next_one, 20)
+    pre_quiz(app, next_one)
+    join(learner, next_one)                                         # joining is fine: it is the grace period
+    s = join(teacher, next_one).json
+    assert s["began_at"] == s["starts_at"]
+
+
+def test_both_must_ask_to_end_and_then_the_quiz_is_all_that_is_left(app):
+    learner, teacher, a, b = people(app)
+    sid = book(learner, b).json["id"]
+    move(app, sid, -15)
+    pre_quiz(app, sid)
+    join(learner, sid)
+    assert end(learner, sid).status_code == 409                     # the teacher has not joined
+    join(teacher, sid)
+    assert end(learner, sid).json["end_asked_by"] == a
+    again = end(learner, sid).json                                  # one person can't end it alone
+    assert at(again["ends_at"]) - at(again["starts_at"]) == timedelta(hours=1)
+    s = end(teacher, sid).json
+    assert at(s["ends_at"]) - at(s["quiz_opens_at"]) == timedelta(minutes=10)
+    assert at(s["quiz_opens_at"]) <= datetime.now(timezone.utc)
+    assert end(teacher, sid).status_code == 409                     # the teaching is already over
+    assert confirm(learner, sid).status_code == 409                 # not over until the quiz is
+
+
+def test_without_a_pre_quiz_ending_ends_the_session_at_once(app):
+    learner, teacher, a, b = people(app)
+    sid = book(learner, b).json["id"]
+    move(app, sid, -15)
+    join(learner, sid)
+    join(teacher, sid)
+    end(learner, sid)
+    assert at(end(teacher, sid).json["ends_at"]) <= datetime.now(timezone.utc)
+    assert confirm(learner, sid, rating=4).status_code == 200
+
+
+def quiz_time(app, session_id, hours=1.0):
+    """Five minutes before the session's time is up, so the post-quiz is open."""
+    move(app, session_id, 5 - hours * 60)
+
+
+def just_ended(app, session_id):
+    """A session whose time ran out a second ago, with the pre-quiz taken: still within the grace in which the
+    post-quiz's answers are accepted, so it isn't counted as missing yet."""
+    with app.app_context():
+        s = db.session.get(LearningSession, session_id)
+        s.starts_at = utc_now() - timedelta(hours=s.hours, seconds=1)
         q = Question(skill_id="pandas", difficulty="easy", prompt="pre?", options=["a", "b"], answer_index=0)
         db.session.add(q)
         db.session.flush()
@@ -335,7 +428,7 @@ def test_skipping_a_quiz_does_not_make_the_lesson_free(app):
     confirm(learner, skipped_post)
     assert confirm(teacher, skipped_post).json["result"] == "not_eligible" and not paid(teacher, skipped_post)
     with app.app_context():
-        db.session.get(LearningSession, skipped_post).starts_at = datetime(2026, 1, 12, 10)  # 48 h have gone by
+        db.session.get(LearningSession, skipped_post).starts_at = datetime(2026, 1, 12, 10)  # the quiz's time is long over
         db.session.commit()
     run_due(app)
     assert paid(teacher, skipped_post) and money(learner) == 1.0

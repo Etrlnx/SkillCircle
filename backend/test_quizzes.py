@@ -11,7 +11,7 @@ from backend.models import (Mastery, Question, Quiz, QuizAttempt, LearningSessio
                             now)
 from backend.progress import progress_made, starting_points
 from backend.test_api import app, client, signup  # noqa: F401  (app, client are fixtures)
-from backend.test_sessions import book, confirm, money, people, start
+from backend.test_sessions import book, confirm, money, move, people, quiz_time, start
 
 RIGHT, WRONG = 1, 0  # every banked question below has its answer at index 1
 
@@ -204,14 +204,14 @@ def test_session_quizzes_release_the_credits(app):
     assert answer(learner, pre, picks(pre, [WRONG] * 3)).status_code == 200
     assert ask(learner, "pre", session_id=sid).status_code == 409    # once per session
 
-    with app.app_context():  # just ended: the post-quiz can still arrive
-        db.session.get(LearningSession, sid).starts_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=5)
-        db.session.commit()
-    confirm(learner, sid, rating=3)
-    assert confirm(teacher, sid).json["result"] == "not_eligible"
+    quiz_time(app, sid, hours=2.0)
+    assert confirm(learner, sid, rating=3).status_code == 409        # the post-quiz comes first
     post = ask(learner, "post", session_id=sid).json
     assert len(post["questions"]) == 5 and not ids(post) & ids(pre)  # unseen questions first
+    assert 0 < post["seconds_left"] <= 5 * 60
     assert answer(learner, post, picks(post, [RIGHT] * 5)).status_code == 200
+    confirm(learner, sid, rating=3)                                  # submitting it ended the session
+    assert confirm(teacher, sid).json["result"] == "settled"
     assert money(learner) == 1.0 and money(teacher) == 5.0           # 3 - 2; 3 + 2 x 1.0
     with app.app_context():
         assert db.session.get(LearningSession, sid).mastery_after == pytest.approx(0.15)
@@ -225,6 +225,22 @@ def test_pre_quiz_closes_when_the_session_starts(app):
     start(app, sid)
     assert answer(learner, pre, [RIGHT] * 3).status_code == 409
     assert ask(learner, "post", session_id=sid).status_code == 409   # no pre-quiz was taken
+
+
+def test_the_post_quiz_is_timed_and_takes_unanswered_questions_as_wrong(app):
+    learner, teacher, a, b = people(app)
+    bank(app, "pandas", 8)
+    sid = book(learner, b).json["id"]
+    take(learner, "pre", session_id=sid)
+    move(app, sid, -30)
+    assert ask(learner, "post", session_id=sid).status_code == 409   # still being taught
+    quiz_time(app, sid)
+    post = ask(learner, "post", session_id=sid).json
+    move(app, sid, -61)
+    assert answer(learner, post, [None] * 5).status_code == 409      # too late
+    quiz_time(app, sid)
+    r = answer(learner, post, [None] * 5)
+    assert r.status_code == 200 and r.json["score"] == 0
 
 
 def test_an_unproven_listing_cannot_be_booked(app):
@@ -363,7 +379,7 @@ def test_the_teacher_turns_exam_mode_on_for_session_quizzes(app):
     assert again["id"] != pre["id"] and again["exam"] is True
     assert answer(learner, again, picks(again, [RIGHT] * 3)).status_code == 200
 
-    start(app, sid)
+    quiz_time(app, sid)
     assert ask(learner, "post", session_id=sid).json["exam"] is True
 
 
@@ -471,7 +487,7 @@ def test_sessions_booked_together_are_each_judged_on_their_own_progress(app):
         pre = ask(learner, "pre", session_id=sid).json
         answer(learner, pre, picks(pre, [WRONG] * 3))
     for sid, choice in zip(booked, (RIGHT, WRONG, RIGHT)):  # learned, slipped back, recovered
-        start(app, sid)
+        quiz_time(app, sid)
         post = ask(learner, "post", session_id=sid).json
         assert answer(learner, post, picks(post, [choice] * 5)).status_code == 200
     for sid in booked:  # confirmed only at the end

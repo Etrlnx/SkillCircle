@@ -8,7 +8,7 @@ no preferred language, and subject and language are hard filters rather than the
 from backend.models import Question, QuizAttempt, db
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 from backend.test_matching import person
-from backend.test_sessions import DAYTIME, book, confirm, money, start
+from backend.test_sessions import DAYTIME, book, confirm, money, quiz_time
 
 
 def bank(app):
@@ -94,7 +94,7 @@ def test_register_match_request_book_and_quiz(app):
 
     # quizzes around the session, then both confirm
     assert take(app, lee, "pre", right=False, session_id=session["id"])["score"] == 0
-    start(app, session["id"])
+    quiz_time(app, session["id"])
     assert take(app, lee, "post", session_id=session["id"])["score"] == 5
     confirm(lee, session["id"], rating=5)
     assert confirm(tia, session["id"]).json["result"] == "settled"
