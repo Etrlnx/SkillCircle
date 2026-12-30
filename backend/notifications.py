@@ -73,7 +73,10 @@ def add_warnings(user_id, sent):
 @login_required
 def list_notifications():
     """The newest notifications and how many are unread, without those from anyone blocked since."""
+    from .groups import close_small_groups  # here, as groups imports this module
+
     uid = g.user.id
+    close_small_groups()  # or a group that is off would still ask to be confirmed
     add_reminders(uid)
     db.session.commit()
     newest = Notification.query.filter_by(user_id=uid).order_by(Notification.id.desc()).limit(SHOWN)

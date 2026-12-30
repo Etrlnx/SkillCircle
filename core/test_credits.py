@@ -134,3 +134,13 @@ def test_warnings_start_after_the_expected_hours():
     history = [(1, 4, 0.0), (2, 4, 0.05), (3, 0, 0.0), (4, 2, 0.1), (5, 2, None), (6, 2, -0.2)]
     # 8 expected: sessions 1 and 2 are inside them; 3 is a no-show, 4 improved enough, 5 is not judged yet
     assert warning_sessions(history, 8) == [3, 6]
+
+
+def test_a_teacher_account_is_paid_the_locked_price():
+    ledger = fresh_ledger(1, 2)
+    paid = completed(hours=1.0, rating=5)
+    paid.price = 10
+    assert ledger.apply(paid) == "blocked"       # 3 credits don't cover 10
+    ledger.balance[1] += 7
+    assert ledger.apply(paid) == "settled"
+    assert (ledger.balance[1], ledger.balance[2]) == (0, 13)  # no multiplier on the price

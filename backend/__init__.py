@@ -11,6 +11,7 @@ Configuration comes from environment variables:
   SECRET_KEY              signs session cookies (a random one is used if unset; logins reset on restart)
   DATABASE_URL            default sqlite:///instance/skillcircle.db
   ALLOWED_EMAIL_SUFFIXES  comma-separated email domain endings allowed to sign up (default empty: any domain)
+  SHOP_TEST_MODE        1 lets users add credits without paying, for demos
   COLLEGE_EMAIL_DOMAINS   comma-separated college domains a teacher can verify with by emailed code
   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM   mail server for those codes (STARTTLS, port 587)
   SESSION_COOKIE_SECURE   1: send the login cookie over HTTPS only (set it on a public server)
@@ -19,6 +20,7 @@ import json
 import os
 import secrets
 import sqlite3
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -33,7 +35,6 @@ from core.skill_tree import SkillTree
 from .api import SUBTOPICS
 from .demo import seed_demo
 from .generator import DIFFICULTIES, clean_question
-from .ledger import backfill_starter_credits
 from .limits import Limiter
 from .models import Question, QuestionSubtopic, Skill, SkillPrerequisite, User, db
 
@@ -69,6 +70,7 @@ def create_app(test_config=None):
         SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1",
         MAX_CONTENT_LENGTH=MAX_BODY_BYTES,
         COLLEGE_EMAIL_DOMAINS=os.environ.get("COLLEGE_EMAIL_DOMAINS", ""),
+        SHOP_TEST_MODE=os.environ.get("SHOP_TEST_MODE") == "1",  # credits can be "bought" without paying
         ID_CARD_DIR=str(ROOT / "instance" / "id_cards"),  # uploaded cards, until an admin decides
     )
     if test_config:
@@ -85,11 +87,11 @@ def create_app(test_config=None):
         db.create_all()
         if Skill.query.count() == 0:
             seed_skills(json.loads(SKILLS_FILE.read_text()))
-        backfill_starter_credits()
 
     from .api import bp as api_bp
     from .auth import bp as auth_bp
     from .exchange import bp as exchange_bp, form_cycles
+    from .groups import bp as groups_bp
     from .matching import bp as matching_bp
     from .notifications import bp as notifications_bp
     from .plans import bp as plans_bp
@@ -97,8 +99,11 @@ def create_app(test_config=None):
     from .quizzes import bp as quizzes_bp
     from .safety import bp as safety_bp
     from .sessions import bp as sessions_bp
+    from .shop import bp as shop_bp
     from .verification import bp as verification_bp
     app.register_blueprint(auth_bp)
+    app.register_blueprint(groups_bp)
+    app.register_blueprint(shop_bp)
     app.register_blueprint(api_bp)
     app.register_blueprint(sessions_bp)
     app.register_blueprint(quizzes_bp)
@@ -190,19 +195,30 @@ def create_app(test_config=None):
     return app
 
 
+def converter(script):
+    """The command that converts this database, with the Python running the app: a plain `python` may not have its
+    packages."""
+    call = "& " if os.name == "nt" else ""  # PowerShell needs it to run a quoted path
+    return f'{call}"{sys.executable}" tools/{script} "{db.engine.url.database}"'
+
+
 def check_slots_converted():
     """Refuse a database from before hourly slots: create_all would leave its old table in place."""
     inspector = inspect(db.engine)
     if inspector.has_table("availability") and any(c["name"] == "slot" for c in inspector.get_columns("availability")):
         raise RuntimeError("this database still has three slots a day: stop the app and run "
-                           f"`python tools/convert_slots.py \"{db.engine.url.database}\"`")
+                           f"`{converter('convert_slots.py')}`")
 
 
 def check_tickets_converted():
-    """Refuse a database from before help tickets: its reports would drop out of sight, and refunds would fail."""
-    if inspect(db.engine).has_table("reports"):
-        raise RuntimeError("this database still keeps reports apart from help tickets: stop the app and run "
-                           f"`python tools/convert_tickets.py \"{db.engine.url.database}\"`")
+    """Refuse a database from before help tickets or the credit shop: reports would drop out of sight, refunds and
+    purchases would fail, and prices saved in rupees would be read as credits."""
+    inspector = inspect(db.engine)
+    old_ledger = inspector.has_table("credit_ledger") and not any(
+        "'bonus'" in c["sqltext"] for c in inspector.get_check_constraints("credit_ledger"))
+    if inspector.has_table("reports") or old_ledger:
+        raise RuntimeError("this database is from before help tickets or the credit shop: stop the app and run "
+                           f"`{converter('convert_tickets.py')}`")
 
 
 def import_questions(items):

@@ -13,7 +13,8 @@ async function shrink(file) {
   return canvas.toDataURL('image/jpeg', 0.8).split(',')[1]
 }
 
-// A teacher shows they belong to a college: a code emailed there, or failing that the ID card for an admin.
+// Anyone shows they belong to a college: a code emailed there, or failing that the ID card for an admin. It brings
+// the starter credits, and a teacher needs it to cash out.
 export default function Verify() {
   const t = useT()
   const [state, setState] = useState(null)
@@ -54,6 +55,7 @@ export default function Verify() {
       <h2>{t('College verification')}</h2>
       {state.verified ? <p className="ok">{t('Your college membership is verified.')}</p> : (
         <>
+          {state.starter_due && <p className="muted">{t('Verifying your college adds your 3 starter credits.')}</p>}
           {state.email_domains.length > 0 && (
             <>
               <form onSubmit={sendCode}>

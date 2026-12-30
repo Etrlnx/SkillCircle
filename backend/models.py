@@ -98,7 +98,7 @@ class IdRequest(db.Model):
     at = db.Column(db.DateTime, nullable=False, default=now)
 
 
-# ---- pricing (nothing is charged yet) ---------------------------------------------------------
+# ---- pricing, in credits ---------------------------------------------------------------------
 
 class TeacherLevel(db.Model):
     """The price level an admin gave a teacher account; the lowest level without a row."""
@@ -123,7 +123,7 @@ class PriceChange(db.Model):
 
 
 class SessionPrice(db.Model):
-    """The price locked when a session with a teacher account was booked, in whole rupees."""
+    """The price locked when a session with a teacher account was booked, in whole credits."""
     __tablename__ = "session_prices"
     session_id = db.Column(db.Integer, db.ForeignKey("sessions.id", ondelete="CASCADE"), primary_key=True)
     level = db.Column(db.Integer, nullable=False)
@@ -392,7 +392,44 @@ class CreditEntry(db.Model):
     reason = db.Column(db.String(10), nullable=False)
     session_id = db.Column(db.Integer, db.ForeignKey("sessions.id"))
     created_at = db.Column(db.DateTime, nullable=False, default=now)
-    __table_args__ = (one_of("reason", ("starter", "learn", "teach", "no_show", "refund")),)
+    __table_args__ = (one_of("reason", ("starter", "learn", "teach", "no_show", "refund",
+                                        "purchase", "redeem", "bonus")),)
+
+
+class Payout(db.Model):
+    """A verified teacher's request to cash out credits. No bank details are kept: the admin pays outside the app."""
+    __tablename__ = "payouts"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    credits = db.Column(db.Integer, nullable=False)
+    rupees = db.Column(db.Integer, nullable=False)  # at the rate when asked
+    status = db.Column(db.String(10), nullable=False, default="pending")
+    created_at = db.Column(db.DateTime, nullable=False, default=now)
+    __table_args__ = (one_of("status", ("pending", "paid", "rejected")),)
+
+
+class GroupSession(db.Model):
+    """A teacher account's open class. "open" until its start, then "running", or "cancelled" (groups.py)."""
+    __tablename__ = "group_sessions"
+    id = db.Column(db.Integer, primary_key=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    skill_id = db.Column(db.String(50), db.ForeignKey("skills.id"), nullable=False)
+    starts_at = db.Column(db.DateTime, nullable=False)
+    hours = db.Column(db.Float, nullable=False)
+    mode = db.Column(db.String(10), nullable=False)
+    location = db.Column(db.String(200), nullable=False, default="")
+    seats = db.Column(db.Integer, nullable=False)
+    level = db.Column(db.Integer, nullable=False)
+    per_hour = db.Column(db.Integer, nullable=False)  # credits for one seat, locked when the group opens
+    status = db.Column(db.String(10), nullable=False, default="open")
+    __table_args__ = (one_of("status", ("open", "running", "cancelled")),)
+
+
+class GroupSeat(db.Model):
+    """Marks a session as one student's seat in a group."""
+    __tablename__ = "group_seats"
+    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id", ondelete="CASCADE"), primary_key=True)
+    group_id = db.Column(db.Integer, db.ForeignKey("group_sessions.id", ondelete="CASCADE"), nullable=False)
 
 
 class StudyPlan(db.Model):

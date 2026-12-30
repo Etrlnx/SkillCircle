@@ -23,6 +23,10 @@ const KINDS = {
   ticket_reply: ['An admin replied to your help ticket', '/help'],
   refunded: ['An admin refunded the credits for the {skill} session of {time}', '/sessions'],
   rated: ['{name} rated your {skill} session of {time}', '/sessions'],
+  group_off: ['The group {skill} session of {time} was cancelled: not enough students joined', '/sessions'],
+  payout_asked: ['{name} asked to cash out credits', '/admin'],
+  payout_paid: ['Your cash-out was marked as paid', '/shop'],
+  payout_rejected: ['Your cash-out was rejected and the credits are back', '/shop'],
 }
 
 export default function Notifications() {

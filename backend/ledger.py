@@ -3,28 +3,50 @@ from datetime import timedelta
 
 from sqlalchemy import func
 
-from core.credits import SAME_PAIR_WINDOW_DAYS, STARTER_CREDITS, Ledger, Session
+from core.credits import SAME_PAIR_WINDOW_DAYS, SPEND_PER_HOUR, STARTER_CREDITS, Ledger, Session
 
-from .models import CreditEntry, LearningSession, QuizAttempt, Review, User, db, locked, utc_now
+from .models import CreditEntry, LearningSession, QuizAttempt, Review, SessionPrice, User, db, locked, utc_now
 
 POST_QUIZ_GRACE = timedelta(hours=48)  # after this a post-quiz not taken counts as missing
 
 
+def starter_due(user_id):
+    """Whether verifying would still bring this account the starter credits."""
+    return not CreditEntry.query.filter_by(user_id=user_id, reason="starter").first()
+
+
 def give_starter_credits(user_id):
-    db.session.add(CreditEntry(user_id=user_id, amount=STARTER_CREDITS, reason="starter"))
-
-
-def backfill_starter_credits():
-    """Accounts created before the ledger existed get their starter credits once."""
-    have = db.select(CreditEntry.user_id).where(CreditEntry.reason == "starter")
-    for user in User.query.filter(User.id.not_in(have)):
-        give_starter_credits(user.id)
-    db.session.commit()
+    """Once per account, when it is shown to belong to a college (verification.py), so that made-up accounts
+    start with nothing to pass on. The caller commits."""
+    if starter_due(user_id):
+        db.session.add(CreditEntry(user_id=user_id, amount=STARTER_CREDITS, reason="starter"))
 
 
 def balance(user_id):
     total = db.session.query(func.sum(CreditEntry.amount)).filter(CreditEntry.user_id == user_id).scalar()
     return total or 0.0
+
+
+def cost_of(s):
+    """Credits the learner pays for this session, swaps aside: the locked price, or 1 an hour for a student."""
+    price = db.session.get(SessionPrice, s.id)
+    return price.total if price else s.hours * SPEND_PER_HOUR
+
+
+def starter_left(user_id):
+    """Starter credits not yet used on students' sessions. They can't pay a teacher account, or new accounts
+    could be made just to hand money to one."""
+    used = 0.0
+    for s in LearningSession.query.filter_by(learner_id=user_id, cycle_id=None):
+        if db.session.get(SessionPrice, s.id):
+            continue
+        entries = CreditEntry.query.filter_by(session_id=s.id, user_id=user_id).all()
+        if entries:
+            used -= sum(e.amount for e in entries)
+        elif s.status != "cancelled" and not is_settled(s.id):
+            used += s.hours * SPEND_PER_HOUR
+    given = CreditEntry.query.filter_by(user_id=user_id, reason="starter")
+    return max(0.0, sum(e.amount for e in given) - used)
 
 
 def day_of(moment):
@@ -102,10 +124,11 @@ def settle(s, waive_quizzes=False):
     )
     review = db.session.get(Review, s.id)
     taught_before = paid_sessions(learner_id=s.teacher_id, skill_id=s.skill_id).first() is not None
+    price = db.session.get(SessionPrice, s.id)
     outcome = ledger.apply(Session(
         day=day, learner=s.learner_id, teacher=s.teacher_id, hours=s.hours, status=s.status,
         confirmed=s.learner_confirmed and s.teacher_confirmed, has_quizzes=waive_quizzes or has_quizzes(s) or quizzes_overdue(s),
-        rating=review.rating if review else None, learned_here=taught_before, swap=s.cycle_id is not None))
+        rating=review.rating if review else None, learned_here=taught_before, swap=s.cycle_id is not None, price=price and price.total))
     for e in ledger.entries:
         db.session.add(CreditEntry(user_id=e["student"], amount=e["amount"], reason=e["reason"],
                                    session_id=s.id))

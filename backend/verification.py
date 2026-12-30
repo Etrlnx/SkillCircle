@@ -1,5 +1,6 @@
-"""Teacher verification (README "Teacher verification"): a code emailed to a college address, or an admin's look
-at the college ID card. Either shows membership of a college, not a qualification.
+"""College verification (README "College verification"): a code emailed to a college address, or an admin's look
+at the college ID card. Either shows membership of a college, not a qualification. It brings the starter credits,
+and a teacher account needs it to cash out.
 
 Email needs COLLEGE_EMAIL_DOMAINS and SMTP_HOST (plus SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM). Without
 them only the ID card route is offered.
@@ -17,6 +18,7 @@ from pathlib import Path
 from flask import Blueprint, abort, current_app, g, jsonify, send_file
 
 from .auth import EMAIL_RE, MAX_EMAIL, admin_required, json_body, login_required
+from .ledger import give_starter_credits, starter_due
 from .limits import DAY, HOUR, limit
 from .models import EmailCode, IdRequest, StudentProfile, Teacher, Verification, db, locked, utc_now
 
@@ -58,9 +60,7 @@ def image_path(user_id):
     return Path(current_app.config["ID_CARD_DIR"]) / str(user_id)
 
 
-def unverified_teacher():
-    if db.session.get(Teacher, g.user.id) is None:
-        abort(403, "only teacher accounts are verified")
+def must_be_unverified():
     if db.session.get(Verification, g.user.id):
         abort(409, "this account is already verified")
 
@@ -69,6 +69,7 @@ def verify(user_id, method, proof):
     if Verification.query.filter_by(proof=proof).first():
         abort(409, "that college address or ID number already verifies another account")
     db.session.add(Verification(user_id=user_id, method=method, proof=proof))
+    give_starter_credits(user_id)
 
 
 def drop_request(user_id):
@@ -79,7 +80,7 @@ def drop_request(user_id):
 @bp.get("/verification")
 @login_required
 def status():
-    return jsonify(verified=db.session.get(Verification, g.user.id) is not None,
+    return jsonify(verified=db.session.get(Verification, g.user.id) is not None, starter_due=starter_due(g.user.id),
                    pending=db.session.get(IdRequest, g.user.id) is not None,
                    email_domains=list(domains()) if email_ready() else [])
 
@@ -88,7 +89,7 @@ def status():
 @login_required
 def request_code():
     """Email a code to {email}, which must be on a college domain."""
-    unverified_teacher()
+    must_be_unverified()
     if not email_ready():
         abort(409, "email verification is not set up: upload your college ID card instead")
     address = str(json_body().get("email", "")).strip().lower()
@@ -114,7 +115,7 @@ def request_code():
 @bp.post("/verification/code")
 @login_required
 def enter_code():
-    unverified_teacher()
+    must_be_unverified()
     code = str(json_body().get("code", "")).strip()
     row = locked(EmailCode, g.user.id)  # so guesses sent at once are each counted
     if row is None or row.expires_at < utc_now() or row.tries >= CODE_TRIES:
@@ -123,7 +124,9 @@ def enter_code():
         row.tries += 1
         db.session.commit()
         abort(400, "wrong code")
-    verify(g.user.id, "email", row.email)
+    # name+anything@college is the same inbox as name@college, so it counts as the same proof
+    local, domain = row.email.split("@")
+    verify(g.user.id, "email", f"{local.split('+')[0]}@{domain}")
     db.session.delete(row)
     drop_request(g.user.id)
     db.session.commit()
@@ -134,7 +137,7 @@ def enter_code():
 @login_required
 def upload_card():
     """{id_number, image: a JPEG or PNG as base64}. Waits for an admin; sending again replaces it."""
-    unverified_teacher()
+    must_be_unverified()
     data = json_body()
     number = "".join(str(data.get("id_number", "")).split()).upper()
     if not 3 <= len(number) <= 50:
@@ -159,7 +162,7 @@ def waiting():
     """Cards to review, oldest first."""
     rows = IdRequest.query.order_by(IdRequest.at, IdRequest.user_id)
     return jsonify([dict(user_id=r.user_id, name=db.session.get(StudentProfile, r.user_id).name,
-                         institution=db.session.get(Teacher, r.user_id).institution, id_number=r.id_number)
+                         institution=getattr(db.session.get(Teacher, r.user_id), "institution", ""), id_number=r.id_number)
                     for r in rows])
 
 

@@ -16,5 +16,7 @@ export async function api(path, { method = 'GET', body } = {}) {
     error.status = res.status
     throw error
   }
+  // the header's credit balance reads this: bookings, purchases and confirmations all move it
+  if (method !== 'GET' && !path.startsWith('/auth/')) window.dispatchEvent(new Event('changed'))
   return data
 }

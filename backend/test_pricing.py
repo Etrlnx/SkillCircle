@@ -1,11 +1,11 @@
 """M18 API tests: what a teacher account costs, the prerequisite discount, and prices locked at booking."""
-from backend.models import Mastery, User, db
+from backend.models import CreditEntry, Mastery, User, db
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 from backend.test_matching import accept, person
 from backend.test_sessions import DAYTIME, book
 from backend.test_teachers import TEACHER
 
-RATES = dict(rates=[100, 200, 300], multipliers=dict(basic=1.0, intermediate=1.5, advanced=2.0), cap=1000,
+RATES = dict(rates=[10, 20, 30], multipliers=dict(basic=1.0, intermediate=1.5, advanced=2.0), cap=100,
              discount=20, discount_on=True)
 
 
@@ -15,6 +15,12 @@ def admin(app):
         db.session.get(User, uid).role = "admin"
         db.session.commit()
     return client
+
+
+def top_up(app, user_id, credits=100):
+    with app.app_context():
+        db.session.add(CreditEntry(user_id=user_id, amount=credits, reason="purchase"))
+        db.session.commit()
 
 
 def pandas_pair(app, account=TEACHER):
@@ -47,17 +53,22 @@ def test_students_have_no_price(app):
 
 
 def test_admin_sets_rates_and_levels_and_booked_prices_stay(app):
-    learner, teacher, _, t = pandas_pair(app)
+    learner, teacher, a, t = pandas_pair(app)
     boss = admin(app)
     assert learner.get("/api/admin/pricing").status_code == 403
     assert boss.put("/api/admin/pricing", json=dict(RATES, discount=101)).status_code == 400
     assert boss.put("/api/admin/pricing", json=RATES).status_code == 200
-    assert offered(learner, t)["per_hour"] == 150  # level 1 until an admin says otherwise; pandas is intermediate
+    assert offered(learner, t)["per_hour"] == 15  # level 1 until an admin says otherwise; pandas is intermediate
     assert teacher.put(f"/api/admin/teachers/{t}/level", json=dict(level=3)).status_code == 403
     assert boss.put(f"/api/admin/teachers/{t}/level", json=dict(level=3)).status_code == 200
 
+    r = book(learner, t, hours=1.5)
+    assert r.status_code == 409 and "starter" in r.json["error"]
+    top_up(app, a, 67)                                  # one short: the 3 starter credits don't count
+    assert book(learner, t, hours=1.5).status_code == 409
+    top_up(app, a, 1)
     booked = book(learner, t, hours=1.5).json
-    assert booked["price"] == dict(per_hour=450, total=675, discount=0)
+    assert booked["price"] == dict(per_hour=45, total=68, discount=0)
     boss.put("/api/admin/pricing", json=dict(RATES, rates=[1, 2, 3]))
     assert learner.get("/api/sessions").json[0]["price"] == booked["price"]
     assert len(boss.get("/api/admin/pricing").json["history"]) == 2
@@ -70,7 +81,7 @@ def test_discount_needs_the_prerequisites_the_teacher_and_the_switch(app):
     master_basics(app, a)
     assert offered(learner, t)["discount"] == 0          # the teacher has not agreed
     agree_to_discount(teacher)
-    assert offered(learner, t) == dict(per_hour=120, level=1, band="intermediate", discount=20)
+    assert offered(learner, t) == dict(per_hour=12, level=1, band="intermediate", discount=20)
     boss.put("/api/admin/pricing", json=dict(RATES, discount_on=False))
     assert offered(learner, t)["discount"] == 0
 

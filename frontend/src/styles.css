@@ -883,6 +883,25 @@ button.theme-toggle {
   box-shadow: 0 4px 14px #0003;
 }
 
+/* the credit balance, just left of the toggle */
+#root > a.credits-box {
+  position: fixed;
+  top: 1rem;
+  right: calc(1.5rem + 44px);
+  z-index: 5;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 1rem;
+  border-radius: 22px;
+  border: 2px solid var(--sun);
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 4px 14px #0003;
+}
+
 .sidebar + .page { padding-top: 4.5rem; }
 
 .footer {

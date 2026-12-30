@@ -10,7 +10,6 @@ from functools import wraps
 from flask import Blueprint, abort, current_app, g, jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .ledger import give_starter_credits
 from .limits import FAILED_LOGINS, SIGNUPS, give_back, limit
 from .models import StudentProfile, Teacher, User, UserLanguage, account_of, db, now
 
@@ -111,7 +110,6 @@ def signup():
     db.session.add(StudentProfile(user_id=user.id, name=name))
     if details:
         db.session.add(Teacher(user_id=user.id, qualification=details[0], institution=details[1]))
-    give_starter_credits(user.id)
     db.session.commit()
     _log_in(user)
     return jsonify(user_json(user)), 201

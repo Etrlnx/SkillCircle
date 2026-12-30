@@ -13,6 +13,7 @@ import secrets
 import sys
 from datetime import datetime, timedelta, timezone
 from itertools import product
+from math import ceil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,6 +25,7 @@ load_dotenv(ROOT / ".env")  # the study plan's model keys, as `flask run` would 
 
 import backend.models as models
 from backend import create_app
+from backend.ledger import give_starter_credits
 from backend.exchange import form_cycles
 from backend.quizzes import option_order
 from core.bkt import grade
@@ -277,6 +279,9 @@ def seed(app, password):
         if teacher:
             body.update(teacher=True, qualification=detail, institution=INSTITUTION)
         ids[who] = call(who, "POST", "/auth/signup", body)["id"]
+        with app.app_context():  # really given on college verification, which demo accounts skip
+            give_starter_credits(ids[who])
+            models.db.session.commit()
         everyone = [[d, h] for d in range(7) for h in (9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21)]
         extra = [[d, h] for d in (5, 6) for h in (7, 8)] if who in SHOWCASE else []
         profile = dict(name=name, education_level="" if teacher else detail, availability=everyone + extra,
@@ -381,6 +386,10 @@ def seed(app, password):
         booked = min(start - timedelta(days=2), REAL_NOW - timedelta(hours=6))
 
         def book():
+            if teacher in TEACHERS:  # a teacher account costs more than the starter credits
+                price = next(o for o in call(learner, "GET", "/booking-options")["options"]
+                             if (o["teacher_id"], o["skill"]) == (ids[teacher], s["skill"]))["price"]
+                call(learner, "POST", "/shop/buy", dict(credits=ceil(price["per_hour"] * s["hours"])))
             s["id"] = call(learner, "POST", "/sessions", dict(
                 teacher_id=ids[teacher], skill=s["skill"], hours=s["hours"], starts_at=start.isoformat(),
                 mode="in_person" if "mode" in s else "online", location=s.get("mode", "")))["id"]
@@ -473,6 +482,7 @@ def tag_subtopics(app):
 
 if __name__ == "__main__":
     app = create_app()
+    app.config["SHOP_TEST_MODE"] = True  # the history buys credits, which takes no payment
     note = Path(os.environ.get("DEMO_ACCOUNTS_FILE", ROOT / "instance" / "demo_accounts.txt"))
     print("questions tagged with a subtopic:", tag_subtopics(app))
     password = secrets.token_urlsafe(9)

@@ -1,9 +1,11 @@
-"""Move a database's reports into help tickets, and let its credit ledger hold refunds. Backs it up first.
+"""Move a database's reports into help tickets, and get its credits ready for the shop. Backs it up first.
 Stop the app before running.
 
     python tools/convert_tickets.py [database.db]      (default: instance/skillcircle.db)
 
 Old reports become tickets in the "teaching" category, at high priority. reports and ticket_details are dropped.
+The credit ledger learns the new kinds of entry. Rates and session prices saved in rupees are deleted: nothing
+was ever charged, and they would be read as credits.
 """
 import sqlite3
 import sys
@@ -32,7 +34,7 @@ def convert(path):
         tables = dict(db.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table'"))
         if "credit_ledger" not in tables:
             raise ValueError(f"{path} is not a SkillCircle database")
-        old_reports, old_ledger = "reports" in tables, "'refund'" not in tables["credit_ledger"]
+        old_reports, old_ledger = "reports" in tables, "'bonus'" not in tables["credit_ledger"]
         if not (old_reports or old_ledger):
             return None
         backup = path.with_name(f"{path.stem}.before-tickets-{datetime.now():%Y%m%d-%H%M%S-%f}.db")
@@ -56,6 +58,8 @@ def convert(path):
             db.execute(ddl(CreditEntry))
             db.execute(f"INSERT INTO credit_ledger ({columns}) SELECT {columns} FROM credit_ledger_old")
             db.execute("DROP TABLE credit_ledger_old")
+            for table in {"price_changes", "session_prices"} & set(tables):
+                db.execute(f"DELETE FROM {table}")
         db.execute("COMMIT")
     return backup
 

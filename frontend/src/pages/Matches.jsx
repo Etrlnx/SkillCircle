@@ -157,7 +157,7 @@ export default function Matches() {
                 <span>
                   <strong>{x.name}</strong> · {t('match {score}/100', { score: x.score })}
                   {badge(x.account)}
-                  {x.price && <span className="muted"> · {t('₹{price}/h, not charged yet', { price: x.price.per_hour })}</span>}
+                  {x.price && <span className="muted"> · {t('{price} credits an hour', { price: x.price.per_hour })}</span>}
                   {x.price?.discount > 0 && <span className="ok"> · {t('{percent}% off: you have mastered every prerequisite', { percent: x.price.discount })}</span>}
                   {x.rating && <span className="muted"> · ★ {x.rating} ({x.rating_count})</span>}
                   {x.streak > 0 && <span className="muted"> · 🔥 {t('{count}-week streak', { count: x.streak })}</span>}

@@ -137,13 +137,15 @@ function Pricing() {
   return (
     <>
       <h2>{t('Pricing')}</h2>
-      <p className="muted">{t('Only teacher accounts have a price. Nothing is charged yet. New rates apply to new bookings.')}</p>
+      <p className="muted">{t('Only teacher accounts have a price, in credits. New rates apply to new bookings.')}</p>
       <form onSubmit={(e) => { e.preventDefault(); put('/admin/pricing', form) }}>
-        {form.rates.map((rate, i) => field(t('Level {level} rate (₹ per hour)', { level: i + 1 }), rate,
+        {form.rates.map((rate, i) => field(t('Level {level} rate (credits per hour)', { level: i + 1 }), rate,
           (v) => set({ rates: form.rates.map((r, j) => (j === i ? v : r)) })))}
+        {form.group_rates.map((rate, i) => field(t('Level {level} group seat (credits per hour)', { level: i + 1 }), rate,
+          (v) => set({ group_rates: form.group_rates.map((r, j) => (j === i ? v : r)) })))}
         {Object.entries(BANDS).map(([band, label]) => field(t('{band}: multiplier', { band: t(label) }), form.multipliers[band],
           (v) => set({ multipliers: { ...form.multipliers, [band]: v } }), 0.05))}
-        {field(t('Price cap (₹ per hour)'), form.cap, (v) => set({ cap: v }))}
+        {field(t('Price cap (credits per hour)'), form.cap, (v) => set({ cap: v }))}
         <label className="check">
           <input type="checkbox" checked={form.discount_on} onChange={(e) => set({ discount_on: e.target.checked })} />
           {t('Allow the prerequisite discount')}
@@ -175,14 +177,61 @@ function Pricing() {
             {data.history.map((c) => (
               <li key={c.at}>
                 {new Date(c.at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })} · {c.by} ·{' '}
-                ₹{c.settings.rates.join(' / ₹')} · ×{Object.values(c.settings.multipliers).join(' / ×')} ·{' '}
-                {t('cap ₹{cap}', { cap: c.settings.cap })} ·{' '}
+                {c.settings.rates.join(' / ')} · ×{Object.values(c.settings.multipliers).join(' / ×')} ·{' '}
+                {t('cap {cap} credits', { cap: c.settings.cap })} ·{' '}
                 {c.settings.discount_on ? t('{percent}% discount', { percent: c.settings.discount }) : t('no discount')}
               </li>
             ))}
           </ul>
         </details>
       )}
+    </>
+  )
+}
+
+// Cash-outs waiting for the admin to send the money (outside the app) or reject them.
+function Payouts() {
+  const t = useT()
+  const [rows, setRows] = useState([])
+  const [error, setError] = useState('')
+  useEffect(() => { api('/shop/payouts').then(setRows).catch((err) => setError(err.message)) }, [])
+
+  async function decide(id, paid) {
+    setError('')
+    try {
+      setRows(await api(`/shop/payouts/${id}`, { method: 'POST', body: { paid } }))
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  return (
+    <>
+      <h2>{t('Cash-outs to pay')}</h2>
+      {error && <p className="error" role="alert">{t(error)}</p>}
+      {rows.length === 0 && <p className="muted">{t('Nothing waiting.')}</p>}
+      <ul className="list">
+        {rows.map((x) => (
+          <li key={x.id} className="session">
+            <strong>{x.name}</strong> · {t('{credits} credits for ₹{rupees}', x)}
+            {x.open_tickets > 0 && <p className="warn">{t('Open help tickets about this teacher: {count}', { count: x.open_tickets })}</p>}
+            {x.balance < 0 && <p className="warn">{t('A refund has left this balance below zero.')}</p>}
+            <p className="muted">{t('Teaching credits earned: {earned}, of which at most {bought} were bought.', { earned: x.earned, bought: x.from_bought })}</p>
+            <ul className="muted">
+              {x.payers.map((p) => (
+                <li key={p.user_id}>
+                  {t('{name}: paid {paid}, has bought {bought}, joined {date}', { name: p.name, paid: p.paid, bought: p.bought, date: p.joined })}
+                  {' · '}{t(p.verified ? 'college verified' : 'not college verified')}
+                </li>
+              ))}
+            </ul>
+            <div className="row">
+              <button type="button" onClick={() => decide(x.id, true)}>{t('Mark as paid')}</button>
+              <button type="button" className="secondary" onClick={() => decide(x.id, false)}>{t('Reject')}</button>
+            </div>
+          </li>
+        ))}
+      </ul>
     </>
   )
 }
@@ -286,6 +335,8 @@ export default function Admin() {
       <p className="muted">{t('Irrelevant data is never shared through the Gemini API. It gets only what each request needs, never names, mobile numbers, emails or ID numbers.')}</p>
 
       <Verifications />
+
+      <Payouts />
 
       <Pricing />
 

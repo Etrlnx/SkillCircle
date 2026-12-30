@@ -6,7 +6,7 @@ import pytest
 
 from backend import create_app
 from backend.models import User, db
-from backend.test_api import app  # noqa: F401  (app is a fixture)
+from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 from backend.test_sessions import book, confirm, just_ended, money, people, start, take_quizzes
 from tools.convert_tickets import convert
 
@@ -105,7 +105,7 @@ def test_converting_an_old_database_keeps_its_reports_and_credits(tmp_path):
     config = dict(TESTING=True, SECRET_KEY="t", SQLALCHEMY_DATABASE_URI=f"sqlite:///{path.as_posix()}")
     app = create_app(config)
     client = app.test_client()
-    client.post("/api/auth/signup", json=dict(email="a@x.ac.in", password="correct-horse", consent=True, name="Asha"))
+    signup(client, "a@x.ac.in", password="correct-horse")
     with app.app_context():
         db.engine.dispose()
     with closing(sqlite3.connect(path)) as old:  # as the tables were before tickets

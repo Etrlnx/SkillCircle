@@ -5,7 +5,7 @@ import { useT } from './i18n.js'
 // Quizzes are left out on purpose, so nothing distracts from an exam.
 const PAGES = {
   '/dashboard': ['Your dashboard', 'What you have learned, what you have taught and the credits you can spend.', [
-    'Learning costs 1 credit per hour.', 'Teaching earns credits back, and good ratings earn more.', 'Your streak counts weeks in a row with a confirmed session.']],
+    'Learning from a student costs 1 credit per hour.', 'Teaching earns credits back, and good ratings earn more.', 'Your streak counts weeks in a row with a confirmed session.']],
   '/profile': ['Your profile', 'Tell matching who you are: your languages, your free hours and the skills you offer and want.', [
     'More free hours means more possible matches.', 'To teach a skill, pass its quiz and then its teaching test.', 'People you blocked are listed here too.']],
   '/skills': ['Skill tree', 'Every skill and what it builds on. Pick one to see your mastery and take its quiz.', [
@@ -16,6 +16,8 @@ const PAGES = {
     'Pick a goal to build a plan.', 'Each step is sized by what you still have to learn.', 'The plan names a peer for each step.']],
   '/sessions': ['Sessions', 'Book, meet, take the quizzes and confirm what happened.', [
     'Take the quiz before and after each session.', 'Credits move only when both reports match.', 'Booked hours stay reserved until the session is settled.']],
+  '/shop': ['Shop', 'Buy credits, or cash out what you earned as a verified teacher.', [
+    'A credit costs more to buy than it pays out.', 'Starter credits can’t pay a teacher account.', 'Cash-outs are approved by an admin.']],
   '/notifications': ['Notifications', 'Requests, bookings, reminders and decisions about your account.', [
     'Unread items are counted in the sidebar.', 'Reminders appear when a session is due.', 'Changes to your swaps and circles are announced here.']],
   '/help': ['Help', 'Raise a ticket about a problem, a question or a bug, and read the reply.', [

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, abort, g, jsonify
 
-from core.credits import SPEND_PER_HOUR, expected_hours, is_stuck, swap_is_free, warning_sessions
+from core.credits import MASTERY_BONUS, SPEND_PER_HOUR, expected_hours, is_stuck, swap_is_free, warning_sessions
 from core.matching import online_only, slots_covered
 from core.pricing import round_half_up
 from core.skill_tree import MASTERED
@@ -16,8 +16,10 @@ from core.teaching import MIN_SESSIONS, learning_gain, teaching_score
 
 from .api import int_in, load_skills, mastery_of
 from .auth import admin_required, json_body, login_required
-from .ledger import POST_QUIZ_GRACE, balance, has_quizzes, is_refunded, is_settled, paid_sessions, settle
-from .models import (Availability, CreditEntry, ExchangeCycle, ExchangeCycleMember, LearningSession, MatchRequest,
+from .ledger import (POST_QUIZ_GRACE, balance, cost_of, has_quizzes, is_refunded, is_settled, paid_sessions, settle,
+                     starter_due, starter_left)
+from .models import (Availability, CreditEntry, ExchangeCycle, ExchangeCycleMember, GroupSeat, GroupSession,
+                     LearningSession, MatchRequest,
                      Quiz, QuizAttempt, Review, SessionAnswer, SessionExam, SessionMastery, SharedStreak, Skill, SkillOffered, account_of, db,
                      SessionPrice, TopicDecision, locked, utc_now)
 from .notifications import notify, notify_session
@@ -39,6 +41,11 @@ def confirmed_sessions(**filters):
     return (LearningSession.query
             .filter_by(status="completed", learner_confirmed=True, teacher_confirmed=True, **filters)
             .order_by(LearningSession.starts_at, LearningSession.id))
+
+
+def clock_hours(sessions):
+    """Hours a teacher spent teaching: the seats of one group share a start and count once."""
+    return sum({s.starts_at: s.hours for s in sessions}.values())
 
 
 def streak_of(user_id):
@@ -120,7 +127,7 @@ def topic_state(user_id, skill_id, tree, mastery):
     ruled = db.session.get(TopicDecision, (user_id, skill_id))
     return dict(warnings=warnings, blocked=warnings >= MAX_WARNINGS or bool(ruled and ruled.blocked),
                 skill=skill_id, hours_learned=hours, expected_hours=expected_hours(skill.difficulty),
-                hours_taught=sum(s.hours for s in confirmed_sessions(teacher_id=user_id, skill_id=skill_id)),
+                hours_taught=clock_hours(confirmed_sessions(teacher_id=user_id, skill_id=skill_id)),
                 graduated=graduated, stuck=stuck, weak_prerequisites=weak)
 
 
@@ -191,7 +198,7 @@ def committed_credits(user_id):
     open_sessions = LearningSession.query.filter(LearningSession.learner_id == user_id,
                                                  LearningSession.status != "cancelled",
                                                  LearningSession.cycle_id.is_(None))  # swaps cost nothing
-    return sum(s.hours * SPEND_PER_HOUR for s in open_sessions if not is_settled(s.id))
+    return sum(cost_of(s) for s in open_sessions if not is_settled(s.id))
 
 
 def cancel_upcoming(by, *where):
@@ -243,7 +250,9 @@ def clashes(user_id, starts_at, hours):
         (LearningSession.learner_id == user_id) | (LearningSession.teacher_id == user_id),
         LearningSession.status == "scheduled",
         LearningSession.starts_at < starts_at + timedelta(hours=hours))
-    return any(s.starts_at + timedelta(hours=s.hours) > starts_at for s in booked)
+    hosted = GroupSession.query.filter(GroupSession.teacher_id == user_id, GroupSession.status != "cancelled",
+                                       GroupSession.starts_at < starts_at + timedelta(hours=hours))
+    return any(s.starts_at + timedelta(hours=s.hours) > starts_at for s in (*booked, *hosted))
 
 
 def review_json(s):
@@ -289,7 +298,7 @@ def session_json(s):
                 learner=name_of(s.learner_id), teacher=name_of(s.teacher_id),
                 starts_at=s.starts_at.isoformat() + "Z", hours=s.hours, mode=s.mode, location=s.location,
                 status=s.status, learner_confirmed=s.learner_confirmed, teacher_confirmed=s.teacher_confirmed,
-                swap=s.cycle_id is not None, price=price_json(s), quiz_scores=quiz_scores(s) if g.user.id == s.teacher_id else None, settled=is_settled(s.id), refunded=is_refunded(s.id), review=review_json(s),
+                swap=s.cycle_id is not None, price=price_json(s), group=db.session.get(GroupSeat, s.id) is not None, quiz_scores=quiz_scores(s) if g.user.id == s.teacher_id else None, settled=is_settled(s.id), refunded=is_refunded(s.id), review=review_json(s),
                 exam=db.session.get(SessionExam, s.id) is not None, exam_locked=exam_locked(s))
 
 
@@ -305,6 +314,20 @@ def own_session(session_id):
     return s
 
 
+def give_mastery_bonus(s):
+    """A bonus to a teacher account whose session took the learner to mastery, once per learner and topic.
+    A refund of the session takes it back with the rest."""
+    snapshot = db.session.get(SessionMastery, s.id)
+    if (db.session.get(SessionPrice, s.id) is None or snapshot is None or snapshot.after is None
+            or not starting_points(s.learner_id, s.skill_id)[s.id] < MASTERED <= snapshot.after):
+        return
+    given = (CreditEntry.query.filter_by(reason="bonus")
+             .join(LearningSession, CreditEntry.session_id == LearningSession.id)
+             .filter(LearningSession.learner_id == s.learner_id, LearningSession.skill_id == s.skill_id))
+    if given.first() is None:
+        db.session.add(CreditEntry(user_id=s.teacher_id, amount=MASTERY_BONUS, reason="bonus", session_id=s.id))
+
+
 def finish(s, waive_quizzes=False):
     """Settle an agreed session, noting the learner's mastery after it if the post-quiz didn't.
 
@@ -317,14 +340,19 @@ def finish(s, waive_quizzes=False):
     was_settled = is_settled(s.id)
     result = settle(s, waive_quizzes)
     # the teacher hears of a rating only now, so it can't decide whether they confirm (review_json)
-    if not was_settled and is_settled(s.id) and s.status == "completed" and db.session.get(Review, s.id):
-        notify(s.teacher_id, "rated", s.learner_id, session_id=s.id, skill=s.skill_id,
-               starts_at=s.starts_at.isoformat() + "Z")
+    if not was_settled and is_settled(s.id) and s.status == "completed":
+        give_mastery_bonus(s)
+        if db.session.get(Review, s.id):
+            notify(s.teacher_id, "rated", s.learner_id, session_id=s.id, skill=s.skill_id,
+                   starts_at=s.starts_at.isoformat() + "Z")
     return result
 
 
 def settle_overdue(*where):
     """Pay for agreed sessions whose quizzes are overdue. There is no scheduler, so reading them does it."""
+    from .groups import close_small_groups  # here, as groups imports this module
+
+    close_small_groups()
     agreed_on = LearningSession.query.filter_by(status="completed", learner_confirmed=True, teacher_confirmed=True)
     for session_id in [s.id for s in agreed_on.filter(*where) if not is_settled(s.id)]:
         finish(locked_session(session_id))
@@ -337,6 +365,7 @@ def credits():
     settle_overdue((LearningSession.learner_id == g.user.id) | (LearningSession.teacher_id == g.user.id))
     entries = CreditEntry.query.filter_by(user_id=g.user.id).order_by(CreditEntry.id)
     return jsonify(balance=balance(g.user.id), committed=committed_credits(g.user.id),
+                   starter_due=starter_due(g.user.id),
                    entries=[dict(amount=e.amount, reason=e.reason, session_id=e.session_id,
                                  at=e.created_at.isoformat() + "Z") for e in entries])
 
@@ -368,7 +397,7 @@ def dashboard():
     return jsonify(
         streak=streak, active_this_week=this_week, upcoming=upcoming,
         sessions_learned=len(learned), hours_learned=sum(s.hours for s in learned),
-        sessions_taught=len(taught), hours_taught=sum(s.hours for s in taught),
+        sessions_taught=len(taught), hours_taught=clock_hours(taught),
         students=len({s.learner_id for s in taught}),
         rating=sum(ratings) / len(ratings) if ratings else None, rating_count=len(ratings),
         teacher=bool(account_of(uid) or taught or SkillOffered.query.filter_by(user_id=uid).first()))
@@ -410,23 +439,9 @@ def booking_options():
     return jsonify(options=options, max_hours=MAX_SESSION_HOURS)
 
 
-@bp.post("/sessions")
-@login_required
-def book_session():
-    """The learner books a teacher who agreed to teach the skill.
-
-    starts_at is ISO 8601 (campus time if it has no offset); both people must be free in every hour the session
-    runs into, in campus time. mode is "online" (default) or "in_person", which
-    needs a location and is refused from 20:00 to 06:00.
-    """
-    data = json_body()
-    uid = g.user.id
-    teacher_id, skill_id, hours = data.get("teacher_id"), data.get("skill"), data.get("hours")
-    mode, location = data.get("mode", "online"), data.get("location", "")
-    if not isinstance(teacher_id, int) or not isinstance(skill_id, str) or teacher_id == uid:
-        abort(400, "choose another person as teacher, and a skill")
-    if not teaches(teacher_id, skill_id):
-        abort(400, "that person doesn't teach this skill")
+def when_and_where(data):
+    """(hours, mode, location, start as naive UTC) from a booking's body, or a 400."""
+    hours, mode, location = data.get("hours"), data.get("mode", "online"), data.get("location", "")
     # half-hour steps keep credit sums exact
     if (not isinstance(hours, (int, float)) or isinstance(hours, bool)
             or not 0 < hours <= MAX_SESSION_HOURS or hours * 2 % 1):
@@ -447,6 +462,26 @@ def book_session():
     starts_at = sent.astimezone(timezone.utc).replace(tzinfo=None)
     if starts_at <= utc_now():
         abort(400, "starts_at must be in the future")
+    return hours, mode, location, starts_at
+
+
+@bp.post("/sessions")
+@login_required
+def book_session():
+    """The learner books a teacher who agreed to teach the skill.
+
+    starts_at is ISO 8601 (campus time if it has no offset); both people must be free in every hour the session
+    runs into, in campus time. mode is "online" (default) or "in_person", which
+    needs a location and is refused from 20:00 to 06:00.
+    """
+    data = json_body()
+    uid = g.user.id
+    teacher_id, skill_id = data.get("teacher_id"), data.get("skill")
+    if not isinstance(teacher_id, int) or not isinstance(skill_id, str) or teacher_id == uid:
+        abort(400, "choose another person as teacher, and a skill")
+    if not teaches(teacher_id, skill_id):
+        abort(400, "that person doesn't teach this skill")
+    hours, mode, location, starts_at = when_and_where(data)
     if not agreed(teacher_id, uid, skill_id):
         abort(409, "send a request and wait for it to be accepted before booking")
     reason = booking_block(uid, skill_id)
@@ -464,18 +499,22 @@ def book_session():
     # ponytail: like the credit check, two simultaneous bookings could both pass; lock the learner if it matters
     if swap and not swap_is_free(*swap_hours(uid, teacher_id), hours):
         swap = None  # too far ahead: paid like any other session
-    if swap is None and balance(uid) - committed_credits(uid) < hours * SPEND_PER_HOUR:
-        abort(409, "not enough credits")
+    price = None if swap else quote(teacher_id, uid, skill_id)  # a swap session is free
+    total = round_half_up(price["per_hour"] * hours) if price else None
+    if swap is None:
+        need = total + starter_left(uid) if price else hours * SPEND_PER_HOUR
+        if balance(uid) - committed_credits(uid) < need:
+            abort(409, "not enough credits: starter credits can't pay a teacher account" if price
+                  else "not enough credits")
 
     s = LearningSession(learner_id=uid, teacher_id=teacher_id, skill_id=skill_id, starts_at=starts_at,
                         hours=float(hours), mode=mode, location=location, cycle_id=swap)
     db.session.add(s)
     db.session.flush()
     db.session.add(SessionMastery(session_id=s.id, before=mastery_of(uid).get(skill_id, 0.0)))
-    price = None if swap else quote(teacher_id, uid, skill_id)  # a swap session is free
     if price:  # locked now: later changes to rates, level or mastery leave it alone
         db.session.add(SessionPrice(session_id=s.id, level=price["level"], per_hour=price["per_hour"],
-                                    total=round_half_up(price["per_hour"] * s.hours), discount=price["discount"]))
+                                    total=total, discount=price["discount"]))
     notify_session(teacher_id, "booked", s)
     db.session.commit()
     return jsonify(session_json(s)), 201
@@ -524,6 +563,9 @@ def confirm_session(session_id):
     optional comment. It must arrive before the session settles, so it travels with the confirmation
     (a neutral 3 without one). Disagreements stay open for an admin, with both answers kept.
     """
+    from .groups import close_small_groups  # here, as groups imports this module
+
+    close_small_groups()  # before the lock, as it commits
     data = json_body()
     s = own_session(session_id)
     outcome, rating, comment = data.get("outcome"), data.get("rating"), data.get("comment", "")

@@ -295,7 +295,7 @@ export default function Profile() {
       {status.saved && <p className="ok" role="status">{t('Saved.')}</p>}
       <button>{t('Save profile')}</button>
     </form>
-    {form.teacher && <Verify />}
+    <Verify />
     <Blocked />
     </>
   )

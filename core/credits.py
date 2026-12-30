@@ -8,7 +8,10 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 STARTER_CREDITS = 3.0
-SPEND_PER_HOUR = 1.0
+SPEND_PER_HOUR = 1.0         # a student who teaches; a teacher account has its own price (core/pricing.py)
+BUY_RUPEES, REDEEM_RUPEES = 30, 15  # one credit: bought in the shop, cashed out by a verified teacher
+MASTERY_BONUS = 1.0          # to a teacher account whose session takes a learner to mastery
+PAYOUT_HOLD_DAYS = 14        # earnings can be cashed out this long after they arrive, leaving time to complain
 WEEKLY_EARN_CAP = 10.0
 LOOP_BONUS = 0.25            # teacher learned this topic on SkillCircle
 MULTIPLIER_MIN, MULTIPLIER_MAX = 0.75, 1.5
@@ -87,6 +90,7 @@ class Session:
     rating: int | None = None
     learned_here: bool = False  # teacher learned this skill on SkillCircle
     swap: bool = False          # part of a mutual match (both teach): no credits change hands
+    price: int | None = None    # credits locked at booking with a teacher account; None for a student
 
 
 @dataclass
@@ -139,10 +143,14 @@ class Ledger:
         if s.swap:  # a zero entry still marks it settled; teaching scores count those
             self._post(s.day, s.learner, 0.0, "learn")
             return "settled"
-        if not self.can_afford(s.learner, s.hours):
+        cost = s.hours * SPEND_PER_HOUR if s.price is None else s.price
+        if self.balance[s.learner] < cost:
             return "blocked"
 
-        self._post(s.day, s.learner, -s.hours * SPEND_PER_HOUR, "learn")
+        self._post(s.day, s.learner, -cost, "learn")
+        if s.price is not None:  # a teacher account gets exactly what was paid: no multiplier, cap or pair limit
+            self._post(s.day, s.teacher, float(s.price), "teach")
+            return "settled"
 
         pair = (s.teacher, s.learner)
         recent = [d for d in self._pair_days[pair] if s.day - d < SAME_PAIR_WINDOW_DAYS]

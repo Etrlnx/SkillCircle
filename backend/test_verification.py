@@ -1,4 +1,4 @@
-"""Teacher verification: the emailed code, and the ID card an admin reviews."""
+"""College verification: the emailed code, the ID card an admin reviews, and the starter credits it brings."""
 import base64
 
 import pytest
@@ -56,7 +56,6 @@ def test_admin_approves_a_card_and_the_image_goes(app, mail, tmp_path):
     with app.app_context():
         db.session.get(User, boss_id).role = "admin"
         db.session.commit()
-    assert boss.post("/api/verification/id-card", json=dict(id_number="1234", image=CARD)).status_code == 403
     html = base64.b64encode(b"<script>").decode()
     assert client.post("/api/verification/id-card", json=dict(id_number="1234", image=html)).status_code == 400
     assert client.post("/api/verification/id-card", json=dict(id_number="ab 12", image=CARD)).json["pending"]
@@ -73,3 +72,41 @@ def test_admin_approves_a_card_and_the_image_goes(app, mail, tmp_path):
     body = dict(name="Meena", languages=[dict(language="english")],
                 teacher=dict(qualification="PhD", institution="Elsewhere"))
     assert not client.put("/api/profile", json=body).json["teacher"]["college_verified"]
+
+
+def newcomer(app, email):
+    """Signed up through the API alone, without the test helper's starter credits."""
+    client = app.test_client()
+    body = dict(email=email, password="longenough", name="Sam", consent=True)
+    uid = client.post("/api/auth/signup", json=body).json["id"]
+    return client, uid
+
+
+def test_a_student_gets_the_starter_credits_only_on_verifying_and_one_inbox_counts_once(app, mail):
+    client, _ = newcomer(app, "sam@x.in")
+    start = client.get("/api/credits").json
+    assert (start["balance"], start["starter_due"]) == (0, True)
+    client.post("/api/verification/email", json=dict(email="sam@college.edu"))
+    assert client.post("/api/verification/code", json=dict(code=mail[-1][1])).json["verified"]
+    done = client.get("/api/credits").json
+    assert (done["balance"], done["starter_due"]) == (3, False)
+
+    again, _ = newcomer(app, "sam2@x.in")
+    assert again.post("/api/verification/email", json=dict(email="sam+2@college.edu")).status_code == 200
+    assert again.post("/api/verification/code", json=dict(code=mail[-1][1])).status_code == 409
+    assert again.get("/api/credits").json["balance"] == 0
+
+
+def test_an_approved_card_brings_a_student_the_starter_credits_once(app, mail):
+    client, uid = newcomer(app, "sam@x.in")
+    boss = app.test_client()
+    boss_id = signup(boss, "boss@x.in").json["id"]
+    with app.app_context():
+        db.session.get(User, boss_id).role = "admin"
+        db.session.commit()
+    client.post("/api/verification/id-card", json=dict(id_number="s 77", image=CARD))
+    assert client.get("/api/credits").json["balance"] == 0
+    [row] = boss.get("/api/admin/verifications").json
+    assert (row["institution"], row["id_number"]) == ("", "S77")
+    boss.post(f"/api/admin/verifications/{uid}", json=dict(approve=True))
+    assert client.get("/api/credits").json["balance"] == 3

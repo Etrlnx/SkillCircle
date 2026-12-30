@@ -46,7 +46,7 @@ const STEPS = [
 
 const FIGURES = [
   ['3', 'free credits when you join'],
-  ['1', 'credit for each hour you learn'],
+  ['1', 'credit for each hour you learn from a student'],
   ['0', 'credits for swap sessions, while neither side runs more than 4 hours ahead'],
   ['1.5×', 'the most a teacher can earn per credit, with top ratings'],
 ]
@@ -60,12 +60,12 @@ const ROLES = [
   ['Teachers', 'A separate account for qualified teachers.', [
     'Show your qualification and institution to matched learners',
     'Pass the same quiz and teaching test for every skill you offer',
-    'Each session shows an hourly price in rupees. Nothing is charged online yet',
+    'Charge in credits, and cash them out once your college is verified',
   ], '/teacher/signup', 'Create a teacher account'],
 ]
 
 const QUESTIONS = [
-  ['Do I have to pay to use it?', 'Students learn with credits, not money. You get 3 to start and earn more by teaching. Teacher accounts show a price, but the site does not take any payment.'],
+  ['Do I have to pay to use it?', 'No. You learn with credits: you get 3 to start and earn more by teaching. Teacher accounts cost more credits, which you can earn the same way or buy in the shop.'],
   ['When can I teach a skill?', 'When your mastery reaches 85% and you pass a 10-question teaching test with at least 8 correct.'],
   ['What if nobody can swap with me?', 'Book one-way with credits, or wait for a circle of three, where each person teaches one and learns from another.'],
   ['Which languages can I use?', 'The site is available in English, Hindi and Tamil, and matching looks for a language you both speak.'],

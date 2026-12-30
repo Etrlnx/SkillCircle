@@ -5,6 +5,7 @@ import pytest
 from itsdangerous import TimestampSigner
 
 from backend import create_app
+from backend.ledger import give_starter_credits
 from backend.models import grant_teaching_pass, Mastery, User, db
 
 
@@ -21,7 +22,12 @@ def client(app):
 
 
 def signup(client, email="asha@college.ac.in", password="longenough", name="Asha", **account):
-    return client.post("/api/auth/signup", json=dict(email=email, password=password, name=name, consent=True, **account))
+    r = client.post("/api/auth/signup", json=dict(email=email, password=password, name=name, consent=True, **account))
+    if r.status_code == 201:  # most tests want the starter credits, which really come with college verification
+        with client.application.app_context():
+            give_starter_credits(r.json["id"])
+            db.session.commit()
+    return r
 
 
 def test_signup_login_logout(client):

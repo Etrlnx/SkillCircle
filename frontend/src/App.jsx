@@ -14,6 +14,7 @@ import Profile from './pages/Profile.jsx'
 import Quiz from './pages/Quiz.jsx'
 import Review from './pages/Review.jsx'
 import Sessions from './pages/Sessions.jsx'
+import Shop from './pages/Shop.jsx'
 import SkillTree from './pages/SkillTree.jsx'
 import StudyPlan from './pages/StudyPlan.jsx'
 import Sidebar, { LINKS } from './Sidebar.jsx'
@@ -54,6 +55,28 @@ function ThemeToggle() {
         ) : <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />}
       </svg>
     </button>
+  )
+}
+
+// Beside the theme toggle: the balance, and the way to the shop. Read again on each page and after every change.
+function CreditsBox() {
+  const t = useT()
+  const { key } = useLocation()
+  const [credits, setCredits] = useState(null)
+  useEffect(() => {
+    const load = () => api('/credits').then(setCredits).catch(() => {})
+    load()
+    addEventListener('changed', load)
+    return () => removeEventListener('changed', load)
+  }, [key])
+  if (!credits) return null
+  const round = (n) => Number(n.toFixed(2))
+  const balance = round(credits.balance)
+  const free = round(credits.balance - credits.committed)
+  return (
+    <Link className="credits-box" to="/shop" title={t('Your credits: {balance}. Free to spend: {free}.', { balance, free })}>
+      {t('{count} credits', { count: balance })}
+    </Link>
   )
 }
 
@@ -141,7 +164,7 @@ export default function App() {
   return (
     <AuthContext.Provider value={{ user, setUser }}>
       <LangContext.Provider value={lang}>
-      {user ? <ThemeToggle /> : <Header />}
+      {user ? <><CreditsBox /><ThemeToggle /></> : <Header />}
       <div className="shell">
       {user && <Sidebar lang={lang} onLang={pickLang} unread={unread} />}
       <main className="page">
@@ -158,6 +181,7 @@ export default function App() {
           <Route path="/matches" element={<RequireAuth><Matches /></RequireAuth>} />
           <Route path="/plan" element={<RequireAuth><StudyPlan /></RequireAuth>} />
           <Route path="/sessions" element={<RequireAuth><Sessions /></RequireAuth>} />
+          <Route path="/shop" element={<RequireAuth><Shop /></RequireAuth>} />
           <Route path="/notifications" element={<RequireAuth><Notifications /></RequireAuth>} />
           <Route path="/help" element={<RequireAuth><Help /></RequireAuth>} />
           <Route path="/admin" element={user?.role === 'admin' ? <Admin /> : <Navigate to="/skills" replace />} />

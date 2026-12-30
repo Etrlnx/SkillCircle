@@ -4,6 +4,7 @@ import { api, CAMPUS_ZONE } from '../api.js'
 import { useAuth } from '../App.jsx'
 import { LangContext, LOCALES, useT } from '../i18n.js'
 import Safety from '../Safety.jsx'
+import Groups from './Groups.jsx'
 import { NEXT_DAY_BEFORE, PERIODS } from './Profile.jsx'
 
 // Booking from shared free times, confirming and reviewing (M10), for both the learner and the teacher,
@@ -166,7 +167,7 @@ function Booking({ booking, names, onBooked }) {
           </label>
           {option.price && (
             <p className="muted">
-              {t('Price: ₹{total} (₹{price}/h). Payments are not open yet: only credits are used.',
+              {t("Price: {total} credits ({price} an hour). Starter credits can't pay a teacher account.",
                 { total: Math.round(option.price.per_hour * hours), price: option.price.per_hour })}
               {option.price.discount > 0 && ` ${t('{percent}% off: you have mastered every prerequisite', { percent: option.price.discount })}.`}
               {option.swap && ` ${t('A session that counts as part of your swap has no price.')}`}
@@ -290,12 +291,13 @@ function Session({ session: s, names, onChange }) {
       {start.toLocaleString(locale, { timeZone: CAMPUS_ZONE, dateStyle: 'medium', timeStyle: 'short' })} · {t('{hours} h', { hours: s.hours })}
       {' · '}{t(MODES[s.mode])}{s.location && `: ${s.location}`}
       {s.swap && <span className="muted"> · {t('swap, no credits')}</span>}
+      {s.group && <span className="muted"> · {t('Group session')}</span>}
       {state && <><br /><span className="muted">{t(state, { name: other })}</span></>}
       {s.price && happened && (
         <>
           <br />
           <span className="muted">
-            {t('Price: ₹{total}, not charged yet', { total: s.price.total })}
+            {t('Price: {total} credits', { total: s.price.total })}
             {s.price.discount > 0 && ` · ${t('{percent}% prerequisite discount', { percent: s.price.discount })}`}
           </span>
         </>
@@ -352,6 +354,7 @@ export default function Sessions() {
       .then(([sessions, skills, teaching, booking, credits]) => setData({
         sessions, teaching, booking,
         balance: credits.balance - credits.committed, // what is left after the sessions already booked
+        starterDue: credits.starter_due,
         names: Object.fromEntries(skills.map((s) => [s.id, s.name])),
       }))
       .catch((err) => setError(err.message)),
@@ -370,11 +373,19 @@ export default function Sessions() {
 
   return (
     <section className="card">
-      <p className="muted">{t('Credits you can spend: {credits}. A session costs 1 per hour unless it is a swap.', { credits: data.balance })}</p>
+      <p className="muted">
+        {t('Credits you can spend: {credits}. A student teacher costs 1 per hour, a teacher account has its own price, and swaps are free.', { credits: data.balance })}{' '}
+        <Link to="/shop">{t('Shop')}</Link>
+      </p>
+      {data.starterDue && (
+        <p className="warn">{t('Verify your college to get your 3 starter credits.')} <Link to="/profile">{t('Profile')}</Link></p>
+      )}
       <h2>{t('Book a session')}</h2>
       {data.booking.options.length > 0
         ? <Booking booking={data.booking} names={data.names} onBooked={load} />
         : <p className="muted">{t('You can book once a teacher accepts your request.')} <Link to="/matches">{t('Matches')}</Link></p>}
+
+      <Groups names={data.names} version={data.sessions} onChange={load} />
 
       <p className="muted">
         {t('Take the pre-quiz before a session starts and the post-quiz after it ends. Credits move only when both are done.')}

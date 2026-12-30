@@ -1,4 +1,4 @@
-"""Price management and price quotes (README "Pricing"). Nothing is charged: payments are not built.
+"""Price management and price quotes (README "Pricing"). Prices are in credits.
 
 The rules are in core/pricing.py. Only a teacher account has a price; students who teach have none. A price is
 locked when the session is booked (sessions.py).
@@ -17,7 +17,7 @@ bp = Blueprint("pricing", __name__, url_prefix="/api/admin")
 def current_settings():
     """The latest rates an admin saved; the defaults before the first save."""
     last = PriceChange.query.order_by(PriceChange.id.desc()).first()
-    return last.settings if last else DEFAULTS
+    return {**DEFAULTS, **(last.settings if last else {})}
 
 
 def level_of(user_id):
@@ -41,6 +41,13 @@ def quote(teacher_id, learner_id, skill_id):
     level = level_of(teacher_id)
     return dict(per_hour=price_per_hour(settings, level, difficulty, discounted), level=level, band=band(difficulty),
                 discount=settings["discount"] if discounted else 0)
+
+
+def seat_quote(teacher_id, skill_id):
+    """{level, per_hour} of one seat in this teacher's group session on the skill."""
+    settings, level = current_settings(), level_of(teacher_id)
+    seats = dict(settings, rates=settings["group_rates"])
+    return dict(level=level, per_hour=price_per_hour(seats, level, db.session.get(Skill, skill_id).difficulty))
 
 
 def number(value, low, high, what, whole=True):
@@ -71,16 +78,20 @@ def get_pricing():
 @bp.put("/pricing")
 @admin_required
 def set_pricing():
-    """Save new rates: {rates, multipliers, cap, discount, discount_on}. Sessions already booked keep theirs."""
+    """Save new rates: {rates, group_rates?, multipliers, cap, discount, discount_on}. Sessions already booked
+    keep theirs."""
     data = json_body()
     rates, multipliers = data.get("rates"), data.get("multipliers")
-    if not isinstance(rates, list) or len(rates) != len(LEVELS):
-        abort(400, f"send one rate for each of the {len(LEVELS)} levels")
+    group_rates = data.get("group_rates", current_settings()["group_rates"])
+    for given in (rates, group_rates):
+        if not isinstance(given, list) or len(given) != len(LEVELS):
+            abort(400, f"send one rate for each of the {len(LEVELS)} levels")
     if not isinstance(multipliers, dict) or set(multipliers) != set(BANDS):
         abort(400, f"send a multiplier for each of {', '.join(BANDS)}")
     if not isinstance(data.get("discount_on"), bool):
         abort(400, "discount_on must be true or false")
     settings = dict(rates=[number(r, 0, 100000, "a rate") for r in rates],
+                    group_rates=[number(r, 0, 100000, "a rate") for r in group_rates],
                     multipliers={b: number(multipliers[b], 0.1, 10, "a multiplier", whole=False) for b in BANDS},
                     cap=number(data.get("cap"), 0, 100000, "the price cap"),
                     discount=number(data.get("discount"), 0, 100, "the discount"),

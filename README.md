@@ -91,7 +91,8 @@ python tools/convert_slots.py
 
 ```mermaid
 flowchart TD
-    A([Sign up<br/>3 starter credits]) --> B[Profile<br/>languages, availability,<br/>skills to teach and learn]
+    A([Sign up]) --> V[Verify college<br/>3 starter credits]
+    V --> B[Profile<br/>languages, availability,<br/>skills to teach and learn]
     B --> C[Placement quiz<br/>BKT mastery]
     C --> D{Mastery ≥ 0.85?}
     D -- Yes --> T[May list the skill to teach]
@@ -272,7 +273,7 @@ The database is one file, `instance/skillcircle.db`.
 `Users` (with role: student/admin) · `StudentProfiles` · `UserLanguages` · `Availability` ·
 `Skills` · `SkillPrerequisites` · `SkillsOffered` · `LearningGoals` · `QuestionBank` ·
 `Quizzes` · `QuizStrikes` · `QuizAttempts` · `SessionExams` · `Mastery` · `MatchRequests` · `ExchangeCycles` · `ExchangeCycleMembers` ·
-`Sessions` (confirmed hours) · `SessionMastery` · `Reviews` · `CreditLedger` · `StudyPlans` · `Notifications` · `Tickets` · `Blocks` (safety)
+`Sessions` (confirmed hours) · `SessionMastery` · `Reviews` · `CreditLedger` · `StudyPlans` · `Notifications` · `Tickets` · `Blocks` (safety) · `Payouts` · `GroupSessions` · `GroupSeats`
 
 Main relationships, split by area (conceptual; [backend/models.py](backend/models.py) has the exact schema):
 
@@ -347,29 +348,61 @@ erDiagram
 
 ## Pricing
 
-A session with a **teacher account** has a price in rupees; a student who teaches has none. **Nothing is charged:**
-payments are not built, so credits work as they did.
+A session with a **teacher account** costs more credits than one with a student who teaches (1 an hour). The
+teacher receives exactly what the learner paid: no rating multiplier, earning cap or same-pair limit.
 
-- Price per hour = rate for the teacher's level (1 to 3) × multiplier for the course band (difficulty under 0.4
-  basic, under 0.6 intermediate, otherwise advanced), no more than a cap. Quiz scores do not set it.
+| Teacher level | 1-to-1, per hour | Group seat, per hour |
+|---|---|---|
+| 1 | 10 | 2 |
+| 2 | 13 | 3 |
+| 3 | 20 | 4 |
+
+- Each is multiplied by the course band (difficulty under 0.4 basic, under 0.6 intermediate, otherwise advanced:
+  1 / 1.25 / 1.5), rounded to whole credits, no more than a cap of 25. Quiz scores do not set it.
 - An admin edits the rates, multipliers, cap and discount, and sets each teacher's level. A teacher starts at level
   1: a typed qualification is not verified, so it sets no price. Past rates are kept.
-- Defaults are placeholders: ₹200 / 300 / 450, multipliers 1 / 1.25 / 1.5, cap ₹750, discount 10%.
-- **Prerequisite discount:** off the price when the learner has mastered every prerequisite of the course, the
-  teacher has agreed and an admin allows it. A course with no prerequisites has none.
-- The price is locked when the session is booked. Sessions that are part of a swap have none.
+- **Prerequisite discount** (10%, 1-to-1 only): off the price when the learner has mastered every prerequisite of
+  the course, the teacher has agreed and an admin allows it. A course with no prerequisites has none.
+- The price is locked at booking, or for a group when it opens. Sessions that are part of a swap have none.
+- **Starter credits come with [college verification](#college-verification)**, not with sign-up, and **cannot pay a
+  teacher account**, so that made-up accounts can't be used to hand money to one.
+- **Mastery bonus:** 1 credit to the teacher account whose session takes a learner to mastery, once per learner
+  and topic. A refund of that session takes it back.
 
-## Teacher verification
+## Credit shop
 
-A teacher account can show that it belongs to a college, from the profile page:
+- **Buy:** 1 credit costs ₹30. **No payment is built.** With `SHOP_TEST_MODE=1` the button adds credits free of
+  charge, for demos; without it, buying is off. Never pay real money for a cash-out from a test-mode site.
+- **Cash out:** verified teacher accounts only, at ₹15 a credit, and only credits earned by teaching (including
+  bonuses). Bought and starter credits, refunded sessions and sessions under an open help ticket do not count.
+- Earnings can be cashed out **14 days** after they arrive, leaving time to complain and refund.
+- Beside each request the admin sees who paid the teacher, when they joined, whether they are verified and how
+  much of it could have been bought.
+- A request holds the credits at once. An admin pays outside the app and marks it paid, or rejects it and the
+  credits return. No bank details are stored.
+- Before real money: take legal advice (RBI rules on prepaid instruments, tax on payouts).
+
+## Group sessions
+
+A teacher account opens a class for a skill it teaches, with 3 to 8 seats, from the Sessions page. A student
+takes a seat without sending a match request. Each seat is an ordinary session, so quizzes, confirming, refunds
+and help tickets work as above (the teacher confirms each student). A group with fewer than 3 students at its
+start is cancelled and nobody is charged.
+
+## College verification
+
+Anyone can show they belong to a college, from the profile page. It brings the 3 starter credits, once, and a
+teacher account needs it to cash out:
 
 1. **Emailed code:** a 6-digit code to an address on `COLLEGE_EMAIL_DOMAINS` (10 minutes, 5 tries, 3 sends an
    hour). Needs `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM`.
 2. **Fallback:** a photo of the college ID card and its number, approved or rejected by an admin. The photo is
-   deleted on the decision; the number is kept. One address or number verifies one account.
+   deleted on the decision; the number is kept. One address or number verifies one account (`name+x@` counts as
+   `name@`).
 
 This proves college membership, not a qualification, so admins still set price levels. Changing the institution
-removes a verification that came from the ID card. Students are not verified.
+removes a verification that came from the ID card. Accounts from before this rule keep their starter credits.
+Without `SMTP_HOST` every student goes through the ID card, so set up mail before real use.
 
 ## MVP modules
 
@@ -450,11 +483,11 @@ skill-tree topic. Nothing outside the app is tracked.
 
 | Rule | MVP value (tunable) |
 |---|---|
-| Spend | 1 credit per learning hour |
+| Spend | 1 credit per learning hour with a student; a teacher account costs more ([Pricing](#pricing)) |
 | Earn | `hours × multiplier` for every teaching hour |
 | Multiplier | `clamp(0.75 + 0.5·(rating − 1)/4 + loop_bonus, 0.75, 1.5)` |
 | Loop bonus | +0.25 if the teacher learned that topic on SkillCircle (learn → teach loop) |
-| Starter credits | 3 on sign-up, so new students can book their first sessions |
+| Starter credits | 3 on [college verification](#college-verification), so new students can book their first sessions |
 | Earning cap | 10 credits per week |
 | Same-pair limit | From the 4th session in 30 days between the same teacher and learner in the same direction, the multiplier is halved (whichever order they are confirmed in) |
 | Credit-eligible sessions | Hours confirmed by both, with a pre- and post-quiz. A session with no pre-quiz by its start, or no post-quiz 48 h after its end, is paid anyway but not counted in the teaching score |
@@ -656,8 +689,8 @@ can no longer pay.
   Admins are notified, see the most urgent first (target: 2 days), can change the priority, and must write a
   reply to resolve it. The person named is not told. On a ticket about a session the admin can also block that
   learner's topic, clear its warnings, or refund it: the learner gets the credits back and the teacher loses
-  what they earned. A database from before this needs `python tools/convert_tickets.py` once, with the app
-  stopped.
+  what they earned. A database from before this, or from before the credit shop, needs
+  `python tools/convert_tickets.py` once, with the app stopped. It also deletes prices saved in rupees.
 - **Ratings:** the learner rates a completed session when confirming it, which the post-quiz screen offers too.
   The teacher is told once the session's credits settle.
 - **Block:** works both ways and holds on every way of pairing two people: matching, requests, cycles,
@@ -790,6 +823,8 @@ backend/
   matching.py        ranked teachers and match requests
   exchange.py        exchange cycles: proposals, acceptance, dropout
   sessions.py        booking, confirmation, reviews, credits and progress endpoints
+  shop.py            buying credits (test mode) and teachers' cash-outs
+  groups.py          group sessions and their seats
   notifications.py   in-app notifications and reminders
   safety.py          help tickets, refunds and blocks; the admin's tickets and users
   api.py             profile, skills, skill tree
@@ -804,7 +839,7 @@ frontend/
 tools/
   build_index.py     regenerates index.json
   convert_slots.py   backs up and converts a database from three daily slots to hourly ones
-  convert_tickets.py backs up and converts a database from reports to help tickets and refunds
+  convert_tickets.py backs up and converts a database for help tickets, refunds and the credit shop
 synthetic/
   skills.json        seed skill graph (prerequisite DAG)
   generate.py        synthetic campus generator

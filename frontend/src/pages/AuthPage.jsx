@@ -11,7 +11,7 @@ const ABOUT = {
   ]],
   teacher: ['Bring what you teach to students who need it.', [
     'Pass a quiz and a teaching test for each skill', 'Learners see your qualification and institution',
-    'Set the hours you are free', 'Each session shows an hourly price; nothing is charged online yet',
+    'Set the hours you are free', 'Earn credits for each session and cash them out once verified',
   ]],
 }
 
