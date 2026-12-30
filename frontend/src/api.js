@@ -1,3 +1,6 @@
+// The campus clock: free slots are hours of this zone, so session times are shown in it.
+export const CAMPUS_ZONE = 'Asia/Kolkata'
+
 // Calls the Flask API. Every error response is JSON with an "error" message, which is thrown.
 export async function api(path, { method = 'GET', body } = {}) {
   const res = await fetch(`/api${path}`, {

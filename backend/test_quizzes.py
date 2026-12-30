@@ -1,5 +1,6 @@
 """M4 API tests: question review, placement / pre / post / practice quizzes, mastery and teaching."""
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -203,7 +204,9 @@ def test_session_quizzes_release_the_credits(app):
     assert answer(learner, pre, picks(pre, [WRONG] * 3)).status_code == 200
     assert ask(learner, "pre", session_id=sid).status_code == 409    # once per session
 
-    start(app, sid)
+    with app.app_context():  # just ended: the post-quiz can still arrive
+        db.session.get(LearningSession, sid).starts_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=5)
+        db.session.commit()
     confirm(learner, sid, rating=3)
     assert confirm(teacher, sid).json["result"] == "not_eligible"
     post = ask(learner, "post", session_id=sid).json

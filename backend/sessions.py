@@ -1,7 +1,7 @@
 """Booking, confirmation and reviews (M10); credits and learning hours (M5); teacher scores (M6).
 
 A session is booked from an accepted match request or an active cycle (M7, M8), in hours both people
-marked as free. Availability has no time zone: it is read in the zone the booking was sent in.
+marked as free. Those hours are campus time (IST), whatever zone the booking is sent from.
 """
 from datetime import datetime, timedelta, timezone
 
@@ -16,9 +16,9 @@ from core.teaching import MIN_SESSIONS, learning_gain, teaching_score
 
 from .api import int_in, load_skills, mastery_of
 from .auth import admin_required, json_body, login_required
-from .ledger import balance, has_quizzes, is_settled, paid_sessions, settle
+from .ledger import POST_QUIZ_GRACE, balance, has_quizzes, is_settled, paid_sessions, settle
 from .models import (Availability, CreditEntry, ExchangeCycle, ExchangeCycleMember, LearningSession, MatchRequest,
-                     Quiz, QuizAttempt, Review, SessionExam, SessionMastery, SharedStreak, Skill, SkillOffered, account_of, db,
+                     Quiz, QuizAttempt, Review, SessionAnswer, SessionExam, SessionMastery, SharedStreak, Skill, SkillOffered, account_of, db,
                      SessionPrice, TopicDecision, locked, utc_now)
 from .notifications import notify, notify_session
 from .pricing import quote
@@ -32,7 +32,6 @@ MODES = ("online", "in_person")
 CAMPUS_OFFSET = timedelta(hours=5, minutes=30)  # IST
 OUTCOMES = ("completed", "no_show_learner", "no_show_teacher", "no_show_both")
 MAX_WARNINGS = 3
-POST_QUIZ_GRACE = timedelta(hours=48)  # after this a post-quiz not taken counts as missing
 
 
 def confirmed_sessions(**filters):
@@ -134,7 +133,7 @@ def session_gain(s):
 
 def teaching_record(teacher_id, skill_id):
     """A teacher's score in one topic, over the sessions that were agreed, quizzed and settled."""
-    gains = [session_gain(s) for s in paid_sessions(teacher_id=teacher_id, skill_id=skill_id)]
+    gains = [session_gain(s) for s in paid_sessions(teacher_id=teacher_id, skill_id=skill_id) if has_quizzes(s)]
     return dict(skill=skill_id, sessions=len(gains), score=teaching_score(gains), scored=len(gains) >= MIN_SESSIONS)
 
 
@@ -276,8 +275,16 @@ def price_json(s):
     return price and dict(per_hour=price.per_hour, total=price.total, discount=price.discount)
 
 
+def answer_of(s, user_id, confirmed):
+    """What this person said happened, or None. Sessions answered before answers were stored have only the status."""
+    row = db.session.get(SessionAnswer, (s.id, user_id))
+    return row.outcome if row else s.status if confirmed else None
+
+
 def session_json(s):
-    return dict(id=s.id, learner_id=s.learner_id, teacher_id=s.teacher_id, skill=s.skill_id,
+    return dict(learner_answer=answer_of(s, s.learner_id, s.learner_confirmed),
+                teacher_answer=answer_of(s, s.teacher_id, s.teacher_confirmed),
+                id=s.id, learner_id=s.learner_id, teacher_id=s.teacher_id, skill=s.skill_id,
                 learner=name_of(s.learner_id), teacher=name_of(s.teacher_id),
                 starts_at=s.starts_at.isoformat() + "Z", hours=s.hours, mode=s.mode, location=s.location,
                 status=s.status, learner_confirmed=s.learner_confirmed, teacher_confirmed=s.teacher_confirmed,
@@ -297,7 +304,7 @@ def own_session(session_id):
     return s
 
 
-def finish(s):
+def finish(s, waive_quizzes=False):
     """Settle an agreed session, noting the learner's mastery after it if the post-quiz didn't.
 
     M4 calls this again when a post-quiz arrives after both people confirmed.
@@ -306,12 +313,21 @@ def finish(s):
     # unquizzed sessions say nothing about mastery
     if snapshot and snapshot.after is None and s.status == "completed" and has_quizzes(s):
         record_after(s)
-    return settle(s)
+    return settle(s, waive_quizzes)
+
+
+def settle_overdue(*where):
+    """Pay for agreed sessions whose quizzes are overdue. There is no scheduler, so reading them does it."""
+    agreed_on = LearningSession.query.filter_by(status="completed", learner_confirmed=True, teacher_confirmed=True)
+    for session_id in [s.id for s in agreed_on.filter(*where) if not is_settled(s.id)]:
+        finish(locked_session(session_id))
+        db.session.commit()
 
 
 @bp.get("/credits")
 @login_required
 def credits():
+    settle_overdue((LearningSession.learner_id == g.user.id) | (LearningSession.teacher_id == g.user.id))
     entries = CreditEntry.query.filter_by(user_id=g.user.id).order_by(CreditEntry.id)
     return jsonify(balance=balance(g.user.id), committed=committed_credits(g.user.id),
                    entries=[dict(amount=e.amount, reason=e.reason, session_id=e.session_id,
@@ -365,6 +381,7 @@ def teaching_scores():
 @login_required
 def list_sessions():
     uid = g.user.id
+    settle_overdue((LearningSession.learner_id == uid) | (LearningSession.teacher_id == uid))
     mine = LearningSession.query.filter(
         (LearningSession.learner_id == uid) | (LearningSession.teacher_id == uid))
     return jsonify([session_json(s) for s in mine.order_by(LearningSession.starts_at)])
@@ -391,8 +408,8 @@ def booking_options():
 def book_session():
     """The learner books a teacher who agreed to teach the skill.
 
-    starts_at is ISO 8601; both people must be free in every hour the session runs into, read from its
-    wall-clock time, so send the local offset (UTC if none). mode is "online" (default) or "in_person", which
+    starts_at is ISO 8601 (campus time if it has no offset); both people must be free in every hour the session
+    runs into, in campus time. mode is "online" (default) or "in_person", which
     needs a location and is refused from 20:00 to 06:00.
     """
     data = json_body()
@@ -415,10 +432,12 @@ def book_session():
     if mode == "in_person" and not location:
         abort(400, "say where you will meet")
     try:
-        local = datetime.fromisoformat(str(data.get("starts_at")).replace("Z", "+00:00"))
+        sent = datetime.fromisoformat(str(data.get("starts_at")).replace("Z", "+00:00"))
     except ValueError:
         abort(400, "starts_at must be an ISO 8601 date and time")
-    starts_at = local.astimezone(timezone.utc).replace(tzinfo=None) if local.tzinfo else local
+    if sent.tzinfo is None:
+        sent = sent.replace(tzinfo=timezone(CAMPUS_OFFSET))
+    starts_at = sent.astimezone(timezone.utc).replace(tzinfo=None)
     if starts_at <= utc_now():
         abort(400, "starts_at must be in the future")
     if not agreed(teacher_id, uid, skill_id):
@@ -427,7 +446,7 @@ def book_session():
     if reason:
         abort(409, reason)
     # ponytail: one time zone per campus; store a zone on each profile once people are in different ones
-    wanted = slots_covered(local, hours)
+    wanted = slots_covered(starts_at + CAMPUS_OFFSET, hours)
     if not wanted <= slots_of(uid) & slots_of(teacher_id):
         abort(409, "pick a time when you are both free")
     if mode == "in_person" and online_only(wanted):
@@ -496,7 +515,7 @@ def confirm_session(session_id):
 
     With "completed" the learner reviews: a 1-5 rating, which sets the teacher's credit multiplier, and an
     optional comment. It must arrive before the session settles, so it travels with the confirmation
-    (a neutral 3 without one). Disagreements stay open for an admin.
+    (a neutral 3 without one). Disagreements stay open for an admin, with both answers kept.
     """
     data = json_body()
     s = own_session(session_id)
@@ -509,8 +528,7 @@ def confirm_session(session_id):
         abort(409, "this session hasn't started yet")
     is_learner = g.user.id == s.learner_id
     other_confirmed = s.teacher_confirmed if is_learner else s.learner_confirmed
-    if other_confirmed and s.status != outcome:
-        abort(409, "the other person reported something different: ask an admin to resolve it")
+    theirs = answer_of(s, s.teacher_id if is_learner else s.learner_id, other_confirmed)
     first = not (s.learner_confirmed if is_learner else s.teacher_confirmed)
 
     if rating is not None or comment != "":
@@ -521,8 +539,14 @@ def confirm_session(session_id):
         if not isinstance(comment, str) or len(comment.strip()) > MAX_COMMENT:
             abort(400, f"a comment can be at most {MAX_COMMENT} characters")
         db.session.merge(Review(session_id=s.id, rating=int_in(rating, 1, 5, "rating"), comment=comment.strip()))
+    db.session.merge(SessionAnswer(session_id=s.id, user_id=g.user.id, outcome=outcome))
+    if other_confirmed and outcome != theirs:  # the status stays as the first answer; an admin decides
+        db.session.commit()
+        abort(409, "the other person reported something different: ask an admin to resolve it")
     s.status = outcome
-    if is_learner:
+    if theirs == outcome:  # including someone coming round to an answer that was disputed
+        s.learner_confirmed = s.teacher_confirmed = True
+    elif is_learner:
         s.learner_confirmed = True
     else:
         s.teacher_confirmed = True
@@ -543,6 +567,7 @@ def unsettled_sessions():
 
     Their credits stay reserved until they settle or an admin cancels them.
     """
+    settle_overdue()
     rows = (LearningSession.query
             .filter(LearningSession.status != "cancelled", LearningSession.starts_at <= utc_now())
             .order_by(LearningSession.starts_at))
@@ -565,6 +590,6 @@ def resolve_session(session_id):
     if outcome != "cancelled":
         s.learner_confirmed = s.teacher_confirmed = True
     db.session.flush()
-    result = finish(s) if outcome != "cancelled" else "cancelled"
+    result = finish(s, waive_quizzes=True) if outcome != "cancelled" else "cancelled"
     db.session.commit()
     return jsonify(dict(session_json(s), result=result))

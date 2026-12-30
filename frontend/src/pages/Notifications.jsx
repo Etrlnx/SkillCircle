@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../api.js'
+import { api, CAMPUS_ZONE } from '../api.js'
 import { LangContext, LOCALES, useT } from '../i18n.js'
 
 // In-app notifications (M10). Opening the page marks them read.
@@ -40,7 +40,7 @@ export default function Notifications() {
   if (error) return <p className="error">{t(error)}</p>
   if (!data) return <p>{t('Loading…')}</p>
 
-  const time = (iso) => iso && new Date(iso).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })
+  const time = (iso) => iso && new Date(iso).toLocaleString(locale, { timeZone: CAMPUS_ZONE, dateStyle: 'medium', timeStyle: 'short' })
 
   return (
     <section className="card">

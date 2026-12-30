@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../api.js'
+import { api, CAMPUS_ZONE } from '../api.js'
 import { LangContext, LOCALES, useT } from '../i18n.js'
 
 // The admin's view (M10): reports, unsettled sessions, users, skills, and the way to question review.
@@ -17,17 +17,17 @@ function Unsettled({ session: s, name, onDone }) {
   const t = useT()
   const locale = LOCALES[useContext(LangContext)]
   const [outcome, setOutcome] = useState('')
-  const said = (confirmed, who) => (confirmed
-    ? t('{name} has answered: “{answer}”', { name: who, answer: t(RESOLUTIONS[s.status]) })
+  const said = (answer, who) => (answer
+    ? t('{name} has answered: “{answer}”', { name: who, answer: t(RESOLUTIONS[answer]) })
     : t('{name} has not answered', { name: who }))
 
   return (
     <li className="session">
       <strong>{name}</strong> · {t('{name} teaches {learner}', { name: s.teacher, learner: s.learner })}
       <br />
-      {new Date(s.starts_at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })} · {t('{hours} h', { hours: s.hours })}
+      {new Date(s.starts_at).toLocaleString(locale, { timeZone: CAMPUS_ZONE, dateStyle: 'medium', timeStyle: 'short' })} · {t('{hours} h', { hours: s.hours })}
       <br />
-      <span className="muted">{said(s.learner_confirmed, s.learner)} · {said(s.teacher_confirmed, s.teacher)}</span>
+      <span className="muted">{said(s.learner_answer, s.learner)} · {said(s.teacher_answer, s.teacher)}</span>
       <div className="row">
         <select aria-label={t('What happened?')} value={outcome} onChange={(e) => setOutcome(e.target.value)}>
           <option value="">{t('What happened?')}</option>

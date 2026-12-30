@@ -331,6 +331,14 @@ class SessionMastery(db.Model):
     after = db.Column(db.Float)
 
 
+class SessionAnswer(db.Model):
+    """What each person said happened. Both are kept when they disagree, so an admin sees them."""
+    __tablename__ = "session_answers"
+    session_id = db.Column(db.Integer, db.ForeignKey("sessions.id", ondelete="CASCADE"), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    outcome = db.Column(db.String(20), nullable=False)
+
+
 class Review(db.Model):
     __tablename__ = "reviews"
     session_id = db.Column(db.Integer, db.ForeignKey("sessions.id", ondelete="CASCADE"), primary_key=True)

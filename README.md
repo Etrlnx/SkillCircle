@@ -445,7 +445,7 @@ skill-tree topic. Nothing outside the app is tracked.
 | Starter credits | 3 on sign-up, so new students can book their first sessions |
 | Earning cap | 10 credits per week |
 | Same-pair limit | From the 4th session in 30 days between the same teacher and learner in the same direction, the multiplier is halved (whichever order they are confirmed in) |
-| Credit-eligible sessions | Only sessions with a pre- and post-quiz and hours confirmed by both |
+| Credit-eligible sessions | Hours confirmed by both, with a pre- and post-quiz. A session with no pre-quiz by its start, or no post-quiz 48 h after its end, is paid anyway but not counted in the teaching score |
 | No-show | The absent person loses 1 credit; the other is refunded |
 | Exchange cycles | Credit-neutral: no credits move while nobody is more than 4 h ahead of what they have taught (section 4) |
 
@@ -605,16 +605,16 @@ week 11 over 600 students; `python synthetic/evaluate_exchange.py` after generat
 |---|---|
 | Who can be booked | A teacher who accepted the learner's request, or who teaches them in an active cycle. The learner books |
 | When | Any time both marked as free, in every hour the session runs into. The screen offers the next two weeks in half-hour steps and only the lengths that fit |
-| Time zone | One campus: free slots have no time zone and are read in the zone the booking was made in |
+| Time zone | One campus: free slots are India time (IST), whatever zone a booking is sent from |
 | Clashes | Neither person may already have a session in those hours |
 | How | Online (meeting link optional) or in person (place required). Sessions that run into 20:00–06:00 are online only; in-person ones booked before this rule stay |
 | Cancelling | Either person, before it starts; reserved credits are freed. Cancelling an accepted request also cancels that learner's upcoming sessions with that teacher in that skill. Late cancellations do not affect reliability |
 | Review | With "it took place" the learner gives a 1–5 rating and an optional comment. It sets the multiplier in section 3, so it travels with the confirmation (the API treats no rating as 3). The teacher sees it once the credits settle |
 | Notifications | In the app only: requests and their answers, cycle invitations, bookings, cancellations, ended swaps and cycles, "now confirm", a reminder within 24 hours of a session and one to confirm a finished session. There is no email and no scheduler: reminders are written when notifications are next read |
 
-A session with a missing quiz never settles (module 3), so the learner's credits stay reserved until an
-admin cancels it from the admin page. The same happens if a no-show penalty has eaten into the reserved
-credits, so the learner can no longer pay.
+A session nobody confirms keeps the learner's credits reserved until an admin settles or cancels it from
+the admin page. The same happens if a no-show penalty has eaten into the reserved credits, so the learner
+can no longer pay.
 
 ## v2 release
 

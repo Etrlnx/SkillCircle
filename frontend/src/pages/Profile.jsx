@@ -299,6 +299,7 @@ export default function Profile() {
 
       <fieldset>
         <legend>{t('When are you free?')}</legend>
+        <p className="muted">{t('Times are India time (IST).')}</p>
         <FreeHours free={form.availability} setFree={(availability) => set({ availability })} />
       </fieldset>
 

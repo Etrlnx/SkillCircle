@@ -43,7 +43,7 @@ def people(app):
 
 def book(learner, teacher_id, hours=1.0, **extra):
     day = datetime.now(timezone.utc).date() + timedelta(days=next(_days))
-    body = dict(teacher_id=teacher_id, skill="pandas", starts_at=f"{day}T10:00:00+00:00", hours=hours)
+    body = dict(teacher_id=teacher_id, skill="pandas", starts_at=f"{day}T10:00:00+05:30", hours=hours)
     return learner.post("/api/sessions", json=dict(body, **extra))
 
 
@@ -51,6 +51,19 @@ def start(app, session_id):
     """Move a booked session into the past so it can be confirmed."""
     with app.app_context():
         db.session.get(LearningSession, session_id).starts_at = datetime(2026, 1, 5, 10)
+        db.session.commit()
+
+
+def just_ended(app, session_id):
+    """An hour-or-two session that ended today with the pre-quiz taken: the post-quiz can still arrive."""
+    with app.app_context():
+        s = db.session.get(LearningSession, session_id)
+        s.starts_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=5)
+        q = Question(skill_id="pandas", difficulty="easy", prompt="pre?", options=["a", "b"], answer_index=0)
+        db.session.add(q)
+        db.session.flush()
+        db.session.add(QuizAttempt(user_id=s.learner_id, skill_id="pandas", question_id=q.id, session_id=s.id,
+                                   kind="pre", correct=True))
         db.session.commit()
 
 
@@ -88,10 +101,14 @@ def test_credits_move_only_after_both_confirm_and_quizzes(app):
     learner, teacher, a, b = people(app)
     sid = book(learner, b, hours=2.0).json["id"]
     assert confirm(learner, sid).status_code == 409                 # hasn't started
-    start(app, sid)
+    just_ended(app, sid)
     assert confirm(learner, sid, rating=5).json["result"] == "waiting"
     assert confirm(teacher, sid).json["result"] == "not_eligible"   # no quizzes yet
     assert money(learner) == 3.0
+    with app.app_context():
+        s = db.session.get(LearningSession, sid)
+        QuizAttempt.query.filter_by(session_id=s.id).delete()
+        db.session.commit()
     take_quizzes(app, sid)
     assert confirm(teacher, sid).json["result"] == "settled"
     assert money(learner) == 1.0 and money(teacher) == 5.5          # 3 - 2; 3 + 2 x 1.25
@@ -238,7 +255,7 @@ def test_the_rating_reaches_the_multiplier_whoever_confirms_first(app):
 def test_the_teacher_sees_the_review_only_after_the_credits_settle(app):
     learner, teacher, a, b = people(app)
     sid = book(learner, b).json["id"]
-    start(app, sid)
+    just_ended(app, sid)
     assert confirm(learner, sid, rating=5, comment="Clear").json["review"] == dict(rating=5, comment="Clear")
     assert teacher.get("/api/sessions").json[0]["review"] is None
     assert confirm(teacher, sid).json["review"] is None              # agreed, but no quizzes yet
@@ -258,8 +275,8 @@ def test_admin_sees_disputed_sessions(app):
     confirm(teacher, sid, "no_show_teacher")
     assert learner.get("/api/admin/sessions").json == []             # agreed and penalised: settled
 
-    stuck = book(learner, b).json["id"]                              # agreed, but no quizzes: never settles
-    start(app, stuck)
+    stuck = book(learner, b).json["id"]                              # agreed, post-quiz still to come
+    just_ended(app, stuck)
     confirm(learner, stuck)
     confirm(teacher, stuck)
     assert [row["id"] for row in learner.get("/api/admin/sessions").json] == [stuck]
@@ -295,3 +312,63 @@ def test_three_sessions_without_progress_block_the_topic_until_an_admin_clears_i
     url = f"/api/admin/reports/{ticket['id']}/resolve"
     assert teacher.post(url, json=dict(reply="Fair.", decision="clear")).status_code == 200
     assert "blocked" not in learner.post("/api/sessions", json=body).json.get("error", "")
+
+
+def paid(client, sid):
+    [s] = [s for s in client.get("/api/sessions").json if s["id"] == sid]
+    return s["settled"]
+
+
+def test_skipping_a_quiz_does_not_make_the_lesson_free(app):
+    learner, teacher, a, b = people(app)
+    skipped_pre = book(learner, b).json["id"]
+    start(app, skipped_pre)
+    confirm(learner, skipped_pre)
+    assert confirm(teacher, skipped_pre).json["result"] == "settled"
+    assert money(learner) == 2.0 and money(teacher) == 4.0
+
+    skipped_post = book(learner, b).json["id"]
+    just_ended(app, skipped_post)
+    confirm(learner, skipped_post)
+    assert confirm(teacher, skipped_post).json["result"] == "not_eligible" and not paid(teacher, skipped_post)
+    with app.app_context():
+        db.session.get(LearningSession, skipped_post).starts_at = datetime(2026, 1, 12, 10)  # 48 h have gone by
+        db.session.commit()
+    assert paid(teacher, skipped_post) and money(learner) == 1.0
+    scores = teacher.get("/api/teaching-scores")                       # unquizzed sessions say nothing
+    assert scores.status_code == 200 and scores.json["topics"][0]["sessions"] == 0
+
+
+def test_an_admin_ruling_does_not_wait_for_the_quizzes(app):
+    learner, teacher, a, b = people(app)
+    sid = book(learner, b).json["id"]
+    just_ended(app, sid)
+    with app.app_context():
+        db.session.get(User, a).role = "admin"
+        db.session.commit()
+    r = learner.post(f"/api/admin/sessions/{sid}/resolve", json=dict(outcome="completed"))
+    assert r.json["result"] == "settled" and money(learner) == 2.0
+
+
+def test_a_dispute_keeps_both_answers(app):
+    learner, teacher, a, b = people(app)
+    sid = book(learner, b).json["id"]
+    start(app, sid)
+    confirm(teacher, sid, "no_show_learner")
+    r = confirm(learner, sid, "completed", rating=4, comment="We met")
+    assert r.status_code == 409
+    [row] = learner.get("/api/sessions").json
+    assert (row["teacher_answer"], row["learner_answer"]) == ("no_show_learner", "completed")
+    assert row["status"] == "no_show_learner" and not row["settled"]
+    assert row["review"] == dict(rating=4, comment="We met")
+    r = confirm(teacher, sid, "completed")                            # the teacher comes round
+    assert r.json["result"] == "settled" and r.json["learner_confirmed"] and money(learner) == 2.0
+
+
+def test_booking_reads_free_hours_in_campus_time(app):
+    learner, teacher, a, b = people(app)                                # both free 06:00-16:00 IST
+    day = datetime.now(timezone.utc).date() + timedelta(days=500)
+    at = lambda time: book(learner, b, starts_at=f"{day}T{time}")
+    assert at("10:00:00-12:00").status_code == 409                     # 10:00 there is 03:30 IST
+    r = at("04:30:00+00:00")                                           # 10:00 IST sent in UTC
+    assert r.status_code == 201 and r.json["starts_at"] == f"{day}T04:30:00Z"

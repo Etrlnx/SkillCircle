@@ -1,9 +1,13 @@
 """Stored credit ledger (M5): feeds the database into the rules in core/credits.py."""
+from datetime import timedelta
+
 from sqlalchemy import func
 
 from core.credits import SAME_PAIR_WINDOW_DAYS, STARTER_CREDITS, Ledger, Session
 
-from .models import CreditEntry, LearningSession, QuizAttempt, Review, User, db, locked
+from .models import CreditEntry, LearningSession, QuizAttempt, Review, User, db, locked, utc_now
+
+POST_QUIZ_GRACE = timedelta(hours=48)  # after this a post-quiz not taken counts as missing
 
 
 def give_starter_credits(user_id):
@@ -38,6 +42,14 @@ def has_quizzes(s):
     return {"pre", "post"} <= kinds
 
 
+def quizzes_overdue(s):
+    """The quizzes can no longer be expected: no pre-quiz by the start, or no post-quiz 48 hours after the
+    end. The lesson is then paid for anyway, so skipping a quiz can't make it free."""
+    if not QuizAttempt.query.filter_by(session_id=s.id, user_id=s.learner_id, kind="pre").first():
+        return utc_now() >= s.starts_at
+    return utc_now() > s.starts_at + timedelta(hours=s.hours) + POST_QUIZ_GRACE
+
+
 def paid_sessions(**filters):
     """Sessions whose learner has been charged, i.e. completed and settled."""
     return (LearningSession.query.filter_by(**filters)  # before the join, so it filters sessions
@@ -45,8 +57,10 @@ def paid_sessions(**filters):
             .filter(CreditEntry.reason == "learn"))
 
 
-def settle(s):
+def settle(s, waive_quizzes=False):
     """Post the credit entries for a session both people agreed on. Safe to call again.
+
+    waive_quizzes: an admin's ruling, which doesn't wait for the quizzes.
 
     Returns the core outcome, or "already_settled". Call it again once a missing quiz arrives.
     The caller commits.
@@ -75,7 +89,7 @@ def settle(s):
     taught_before = paid_sessions(learner_id=s.teacher_id, skill_id=s.skill_id).first() is not None
     outcome = ledger.apply(Session(
         day=day, learner=s.learner_id, teacher=s.teacher_id, hours=s.hours, status=s.status,
-        confirmed=s.learner_confirmed and s.teacher_confirmed, has_quizzes=has_quizzes(s),
+        confirmed=s.learner_confirmed and s.teacher_confirmed, has_quizzes=waive_quizzes or has_quizzes(s) or quizzes_overdue(s),
         rating=review.rating if review else None, learned_here=taught_before, swap=s.cycle_id is not None))
     for e in ledger.entries:
         db.session.add(CreditEntry(user_id=e["student"], amount=e["amount"], reason=e["reason"],

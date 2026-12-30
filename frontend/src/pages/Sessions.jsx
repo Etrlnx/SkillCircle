@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../api.js'
+import { api, CAMPUS_ZONE } from '../api.js'
 import { useAuth } from '../App.jsx'
 import { LangContext, LOCALES, useT } from '../i18n.js'
 import Safety from '../Safety.jsx'
@@ -13,26 +13,23 @@ const MODES = { online: 'Online', in_person: 'In person' }
 
 // a gain of 0.25 is 25 percentage points
 const points = (gain) => (gain > 0 ? '+' : '') + Math.round(gain * 100)
-const pad = (n) => String(n).padStart(2, '0')
-
-// wall-clock time with this browser's offset, so the server can tell which free slot it falls in
-function withOffset(date) {
-  const offset = -date.getTimezoneOffset()
-  const size = Math.abs(offset)
-  return `${date.toLocaleDateString('en-CA')}T${pad(date.getHours())}:${pad(date.getMinutes())}:00`
-    + `${offset < 0 ? '-' : '+'}${pad(Math.floor(size / 60))}:${pad(size % 60)}`
-}
+// Free slots are campus time (IST, no daylight saving) wherever the browser is: wall(x) reads the campus
+// clock through x's getUTC* methods.
+const IST = 330 * 60000
+const wall = (x) => new Date(x.getTime() + IST)
 
 // the grid's slot a moment falls in (core/matching.py slot_of): 00:00 to 04:00 belongs to the day before
 function slotKey(x) {
-  const day = new Date(x.getFullYear(), x.getMonth(), x.getDate() - (x.getHours() < NEXT_DAY_BEFORE ? 1 : 0))
-  return `${(day.getDay() + 6) % 7}-${x.getHours()}` // the grid starts on Monday
+  const at = wall(x)
+  const day = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(),
+    at.getUTCDate() - (at.getUTCHours() < NEXT_DAY_BEFORE ? 1 : 0)))
+  return `${(day.getUTCDay() + 6) % 7}-${at.getUTCHours()}` // the grid starts on Monday
 }
 
 // whether every hour a session runs into is in the shared free slots
 function fits(free, start, hours) {
   const end = start.getTime() + hours * 3600000
-  for (let at = new Date(start).setMinutes(0, 0, 0); at < end; at += 3600000) {
+  for (let at = wall(start).setUTCMinutes(0, 0, 0) - IST; at < end; at += 3600000) {
     if (!free.has(slotKey(new Date(at)))) return false
   }
   return true
@@ -40,7 +37,7 @@ function fits(free, start, hours) {
 
 // whether a session runs into the hours when people may only meet online, 20:00 to 06:00
 function atNight(start, hours) {
-  const from = start.getHours() + start.getMinutes() / 60
+  const from = wall(start).getUTCHours() + wall(start).getUTCMinutes() / 60
   return from < 6 || from + hours > 20
 }
 
@@ -48,12 +45,15 @@ function atNight(start, hours) {
 // runs into today.
 function freeTimes(free) {
   const now = new Date()
+  const today = wall(now)
+  // the campus clock's h:minute, i days after yesterday
+  const at = (i, h, minute = 0) => new Date(
+    Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + i - 1, h, minute) - IST)
   return Array.from({ length: DAYS_AHEAD + 1 }, (_, i) => {
-    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i - 1)
+    const date = at(i, 12) // noon, so it formats as that day
     return PERIODS.map((period) => {
-      const times = period.hours.flatMap((h) => [0, 30].map((minute) => new Date(date.getFullYear(), date.getMonth(),
-        date.getDate() + (h < NEXT_DAY_BEFORE ? 1 : 0), h, minute)))
-      return { key: `${date.toLocaleDateString('en-CA')}-${period.name}`, date, period: period.name,
+      const times = period.hours.flatMap((h) => [0, 30].map((minute) => at(h < NEXT_DAY_BEFORE ? i + 1 : i, h, minute)))
+      return { key: `${wall(date).toISOString().slice(0, 10)}-${period.name}`, date, period: period.name,
                times: times.filter((x) => x > now && fits(free, x, 0.5)) }
     })
   }).flat().filter((x) => x.times.length > 0)
@@ -70,7 +70,7 @@ function Booking({ booking, names, onBooked }) {
   const option = booking.options[form.who] ?? booking.options[0]
   const free = new Set(option.slots.map(([d, h]) => `${d}-${h}`))
   const days = freeTimes(free)
-  const date = (x) => x.toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' })
+  const date = (x) => x.toLocaleDateString(locale, { timeZone: CAMPUS_ZONE, weekday: 'short', day: 'numeric', month: 'short' })
   const day = days.find((d) => d.key === form.when) ?? days[0]
   const time = day?.times.find((x) => String(x.getTime()) === form.time) ?? day?.times[0]
   // only the lengths that stay inside the free hours from this start
@@ -88,7 +88,7 @@ function Booking({ booking, names, onBooked }) {
       await api('/sessions', {
         method: 'POST',
         body: {
-          teacher_id: option.teacher_id, skill: option.skill, starts_at: withOffset(time),
+          teacher_id: option.teacher_id, skill: option.skill, starts_at: time.toISOString(),
           hours, mode, location: form.location,
         },
       })
@@ -134,13 +134,14 @@ function Booking({ booking, names, onBooked }) {
             <select value={String(time.getTime())} onChange={(e) => set({ time: e.target.value })}>
               {day.times.map((x) => (
                 <option key={x.getTime()} value={String(x.getTime())}>
-                  {x.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}
-                  {x.getDate() !== day.date.getDate() && ` · ${date(x)}`}
+                  {x.toLocaleTimeString(locale, { timeZone: CAMPUS_ZONE, hour: 'numeric', minute: '2-digit' })}
+                  {wall(x).getUTCDate() !== wall(day.date).getUTCDate() && ` · ${date(x)}`}
                 </option>
               ))}
             </select>
           </label>
-          {time.getDate() !== day.date.getDate() && (
+          <p className="muted">{t('Times are India time (IST).')}</p>
+          {wall(time).getUTCDate() !== wall(day.date).getUTCDate() && (
             <p className="warn">{t('This session is on the next day: {date}.', { date: date(time) })}</p>
           )}
           <label>
@@ -277,7 +278,7 @@ function Session({ session: s, names, onChange }) {
 
   const state = cancelled ? 'Cancelled'
     : s.settled ? 'Done: credits settled'
-      : agreedBoth ? 'Confirmed. Credits move only once the pre- and post-quiz are both done.'
+      : agreedBoth ? 'Confirmed. Credits move once the post-quiz is done, or 48 hours after the session.'
         : mine ? 'Waiting for {name} to confirm' : null
 
   return (
@@ -285,7 +286,7 @@ function Session({ session: s, names, onChange }) {
       <strong>{names[s.skill] ?? s.skill}</strong>
       {' · '}{t(learner ? '{name} teaches you' : 'You teach {name}', { name: other })}
       <br />
-      {start.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })} · {t('{hours} h', { hours: s.hours })}
+      {start.toLocaleString(locale, { timeZone: CAMPUS_ZONE, dateStyle: 'medium', timeStyle: 'short' })} · {t('{hours} h', { hours: s.hours })}
       {' · '}{t(MODES[s.mode])}{s.location && `: ${s.location}`}
       {s.swap && <span className="muted"> · {t('swap, no credits')}</span>}
       {state && <><br /><span className="muted">{t(state, { name: other })}</span></>}
