@@ -111,7 +111,7 @@ export default function Matches() {
               const answer = (action) => () => send(`/cycles/${c.id}/${action}`)
               const proposed = c.status === 'proposed'
               return (
-                <li key={c.id} className="row">
+                <li key={c.id} className="row stacked">
                   <span>
                     <strong>
                       {proposed
@@ -153,7 +153,7 @@ export default function Matches() {
           {!goal.blocked && goal.teachers.length === 0 && <p className="muted">{t('No matching teacher yet.')}</p>}
           <ul className="list">
             {goal.teachers.map((x) => (
-              <li key={x.teacher_id} className="row">
+              <li key={x.teacher_id} className="row stacked">
                 <span>
                   <strong>{x.name}</strong> · {t('match {score}/100', { score: x.score })}
                   {badge(x.account)}
@@ -185,7 +185,7 @@ export default function Matches() {
               const teaching = r.teacher_id === user.id
               const answer = (action) => () => send(`/match-requests/${r.id}/${action}`)
               return (
-                <li key={r.id} className="row">
+                <li key={r.id} className="row stacked">
                   <span>
                     {t(teaching ? '{name} wants to learn {skill} from you' : 'You asked {name} to teach you {skill}',
                       { name: r.name, skill: skill(r.skill) })}

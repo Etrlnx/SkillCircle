@@ -790,6 +790,7 @@ textarea {
 
 .row.wrap { flex-wrap: wrap; margin-bottom: 1rem; }
 .row .grow { flex: 1; }
+.row.stacked > :first-child { flex-basis: 100%; } /* the text takes its own line, the buttons go under it */
 .prompt { margin: 0 0 0.75rem; white-space: pre-wrap; }
 label.check.option { margin-bottom: 0.4rem; }
 
