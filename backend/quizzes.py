@@ -1,8 +1,8 @@
-"""Question bank review and quizzes (M4, README "Assessment").
+"""Question bank review and quizzes (M4, docs/RULES.md "Assessment").
 
 A quiz is stored when it is issued, so its questions can't be re-rolled or chosen by the client.
 Each quiz shows its questions and their options in its own order. Placement, pre- and post-session answers update
-BKT mastery (core/bkt.py); practice does not. Placements
+mastery (core/mastery.py); practice does not. Placements
 are rationed, so guessing again and again doesn't pay.
 
 A unified test is a placement over the subtopics the user says they learned: the more and the deeper, the more
@@ -21,7 +21,7 @@ from datetime import timedelta
 
 from flask import Blueprint, abort, current_app, g, jsonify, request
 
-from core.bkt import grade
+from core.mastery import grade, grade_part
 from core.skill_tree import MASTERED
 
 from .api import SUBTOPICS, load_skills, mastery_of
@@ -30,8 +30,9 @@ from .generator import (DIFFICULTIES, PROVIDERS, GenerationError, chosen_provide
                         generate_questions)
 from .ledger import is_settled
 from .models import (LearningSession, Mastery, Question, Quiz, QuizAttempt, QuizStrikes, SessionExam, Skill, User,
-                     QuestionSubtopic, Setting, TeachingQuiz, UnifiedQuiz, db, locked, now)
-from .sessions import finish, locked_session, record_after, utc_now
+                     QuestionSubtopic, Setting, TeachingQuiz, UnifiedQuiz, db, locked, now, utc_now)
+from .progress import record_after
+from .sessions import finish, locked_session
 
 bp = Blueprint("quizzes", __name__, url_prefix="/api")
 
@@ -422,11 +423,12 @@ def submit_quiz(quiz_id):
                        for q, correct in graded)
     if quiz.kind != "practice" and graded:
         row = db.session.get(Mastery, (g.user.id, quiz.skill_id))
-        p_known = grade(row.p_known if row else None, quiz.kind, [correct for _, correct in graded])
+        results = [correct for _, correct in graded]
+        old = row.p_known if row else None
         if db.session.get(UnifiedQuiz, quiz.id):
-            capped = min(p_known, coverage(quiz.skill_id, [question.id for question, _ in graded]))
-            # testing part of a skill proves no more than that part, but takes nothing from an earlier result
-            p_known = max(capped, min(row.p_known, p_known)) if row and capped < p_known else capped
+            p_known = grade_part(old, results, coverage(quiz.skill_id, [question.id for question, _ in graded]))
+        else:
+            p_known = grade(old, quiz.kind, results)
         if row is None:
             db.session.add(Mastery(user_id=g.user.id, skill_id=quiz.skill_id, p_known=p_known))
         else:

@@ -157,7 +157,8 @@ wants) have no split.
 
 ## Known limitations
 
-- The generator emits quizzes exactly as BKT assumes, so BKT looks better here than on real data.
+- Quizzes have the guess and slip that the app's mastery estimate corrects for (BKT assumes them too), so both
+  look better here than on real data.
   Compare BKT and DKT on ASSISTments only.
 - Booking behaviour ignores credits. The replay reports sessions that credits would have blocked
   instead of simulating learners changing behaviour.

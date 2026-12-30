@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script from anywhere
-from core.bkt import grade  # noqa: E402
+from core.mastery import grade  # noqa: E402
 from core.matching import (availability_overlap, eligible, goal_fit, is_beginner, level_fit,  # noqa: E402
                            match_score, rating_factor, reliability, teaching_factor)
 from core.skill_tree import MASTERED  # noqa: E402

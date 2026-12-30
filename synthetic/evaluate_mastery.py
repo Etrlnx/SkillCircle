@@ -1,9 +1,9 @@
 """How close are the app's mastery estimates to the hidden truth? (M4)
 
-Replays every quiz in out/observed/ through the app's BKT (core/bkt.py) and compares the result
-with the true mastery in out/truth/. The share of correct answers is the baseline to beat.
+Replays every quiz in out/observed/ through the app's estimate (core/mastery.py) and compares the
+result with the true mastery in out/truth/. The share of correct answers is the baseline to beat.
 
-The generator emits quizzes the way BKT assumes, so this is a best case. Its placement quiz has 4
+The generator emits quizzes with the guess and slip the estimate corrects for, so this is a best case. Its placement quiz has 4
 questions; the app's has 10.
 
 Run:  python synthetic/generate.py && python synthetic/evaluate_mastery.py
@@ -16,14 +16,14 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script from anywhere
-from core.bkt import apply_cap, grade  # noqa: E402
+from core.mastery import apply_cap, grade  # noqa: E402
 from core.skill_tree import MASTERED, SkillTree  # noqa: E402
 
 HERE = Path(__file__).parent
 PAIR = ["student", "skill"]
 
 
-def bkt(attempts):
+def replay(attempts):
     """{(student, skill): estimate} after every quiz, oldest first (the file is in that order)."""
     p = {}
     for (student, skill, _, kind), quiz in attempts.groupby(["student", "skill", "week", "kind"], sort=False):
@@ -54,9 +54,9 @@ def evaluate(attempts, truth, tree):
     rows = {}
     for when, quizzes, column in (("after placement", attempts[attempts["kind"] == "placement"], "initial"),
                                   ("end of semester", attempts, "final")):
-        estimates = bkt(quizzes)
-        rows[f"{when}: BKT"] = score(estimates, truth[column])
-        rows[f"{when}: BKT, prerequisite cap"] = score(capped(estimates, tree), truth[column])
+        estimates = replay(quizzes)
+        rows[f"{when}: app"] = score(estimates, truth[column])
+        rows[f"{when}: app, prerequisite cap"] = score(capped(estimates, tree), truth[column])
         rows[f"{when}: share correct"] = score(quizzes.groupby(PAIR)["correct"].mean().to_dict(), truth[column])
     return pd.DataFrame.from_dict(rows, orient="index")
 

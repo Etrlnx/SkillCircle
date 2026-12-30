@@ -15,7 +15,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script from anywhere
-from core.bkt import PLACEMENT_PRIOR  # noqa: E402
+from core.mastery import PLACEMENT_PRIOR  # noqa: E402
 from core.exchange import cycle_edges, find_cycles, select_cycles  # noqa: E402
 from core.matching import (availability_overlap, eligible, goal_fit, is_beginner, level_fit,  # noqa: E402
                            match_score, reliability, teaching_factor)
