@@ -254,3 +254,20 @@ def test_the_admin_puts_gemini_first_and_unknown_names_are_never_sent(app, monke
             with pytest.raises(GenerationError, match="not sent"):
                 write_activities(goal, [dict(skill="sql", name=step, hours=1)])
         assert asked == []
+
+
+def test_plan_text_is_given_up_before_the_tunnel_drops_the_request(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    monkeypatch.setenv("GROQ_API_KEY", "q")
+    clock, waits = [1000.0], []
+    monkeypatch.setattr(generator.time, "monotonic", lambda: clock[0])
+
+    def hang(body, url=generator.URL, headers=None, timeout=None):
+        waits.append(timeout)
+        clock[0] += timeout
+        raise TimeoutError
+
+    monkeypatch.setattr(generator, "_post", hang)
+    with pytest.raises(GenerationError):
+        write_activities("SQL", [dict(skill="sql", name="SQL", hours=1)])
+    assert len(waits) == 3 and sum(waits) <= generator.PLAN_WAIT + 0.01

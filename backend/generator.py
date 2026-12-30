@@ -10,9 +10,10 @@ here: catalogue skill and goal names and study figures, never names, contact det
 import json
 import logging
 import os
+import time
 import urllib.request
 
-from flask import has_app_context
+from flask import g, has_app_context
 
 from .models import Setting, Skill, db
 
@@ -24,6 +25,7 @@ GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_MODEL = "openai/gpt-oss-120b"
 GROQ_TIMEOUT = 60  # seconds
 GEMINI_TIMEOUT = 180  # seconds; it is the last resort, and its free tier has taken about two minutes
+PLAN_WAIT = 80  # seconds for all of one request's study plan text: Cloudflare gives up on a request at about 100
 PROVIDERS = ("ollama", "gemini")  # what an admin can choose to ask first
 DIFFICULTIES = ("easy", "medium", "hard")
 MIN_OPTIONS, MAX_OPTIONS = 2, 6
@@ -101,31 +103,31 @@ def _complete(reason, done):
         raise GenerationError(f"the model stopped early ({reason})")
 
 
-def _gemini(prompt, schema, key):
+def _gemini(prompt, schema, key, timeout):
     """Gemini's reply text."""
     body = dict(contents=[dict(parts=[dict(text=prompt)])], generationConfig=dict(
         responseFormat=dict(text=dict(mimeType="APPLICATION_JSON", schema=schema)),
         thinkingConfig=dict(thinkingLevel="LOW")))
-    candidate = _post(body, GEMINI_URL, {"x-goog-api-key": key}, GEMINI_TIMEOUT)["candidates"][0]
+    candidate = _post(body, GEMINI_URL, {"x-goog-api-key": key}, timeout)["candidates"][0]
     _complete(candidate["finishReason"], "STOP")
     return "".join(p.get("text", "") for p in candidate["content"]["parts"] if not p.get("thought"))
 
 
-def _groq(prompt, schema, key):
+def _groq(prompt, schema, key, timeout):
     """Groq's reply text."""
     body = dict(model=GROQ_MODEL, messages=[{"role": "user", "content": prompt}], reasoning_effort="low",
                 response_format=dict(type="json_schema",
                                      json_schema=dict(name="reply", strict=True, schema=schema)))
-    choice = _post(body, GROQ_URL, {"Authorization": f"Bearer {key}"}, GROQ_TIMEOUT)["choices"][0]
+    choice = _post(body, GROQ_URL, {"Authorization": f"Bearer {key}"}, timeout)["choices"][0]
     _complete(choice["finish_reason"], "stop")
     return choice["message"]["content"]
 
 
-def _ollama(prompt, schema, client):
+def _ollama(prompt, schema, client, timeout):
     """The local model's reply text."""
     body = dict(model=MODEL, messages=[{"role": "user", "content": prompt}], format=schema, stream=False,
                 think=False, options={"num_ctx": 8192})  # the default window is too small for a long reply
-    response = (client or _post)(body)
+    response = client(body) if client else _post(body, timeout=timeout)
     _complete(response["done_reason"], "stop")
     return response["message"]["content"]
 
@@ -142,21 +144,27 @@ def _check_names(names):
         raise GenerationError("not sent: a name in the request is not in the skill catalogue")
 
 
-def _ask(prompt, schema, client):
+def _ask(prompt, schema, client, deadline=None):
     """The first model's answer to the prompt as JSON matching the schema. Raises GenerationError.
 
-    `client` stands in for Ollama, and no cloud model is called.
+    `client` stands in for Ollama, and no cloud model is called. With a deadline (time.monotonic), the
+    time left is shared between the models still to try.
     """
-    models = [(f"Ollama ({MODEL})", _ollama, client)]
-    models += [(name, call, key) for name, call, variable in
-               (("Groq", _groq, "GROQ_API_KEY"), ("Gemini", _gemini, "GEMINI_API_KEY"))
+    models = [(f"Ollama ({MODEL})", _ollama, client, TIMEOUT)]
+    models += [(name, call, key, timeout) for name, call, variable, timeout in
+               (("Groq", _groq, "GROQ_API_KEY", GROQ_TIMEOUT), ("Gemini", _gemini, "GEMINI_API_KEY", GEMINI_TIMEOUT))
                if not client and (key := os.environ.get(variable))]
     if chosen_provider() == "gemini":
         models.sort(key=lambda model: model[0] != "Gemini")  # the sort keeps the others in order
     failures = []
-    for name, call, extra in models:
+    for i, (name, call, extra, timeout) in enumerate(models):
+        if deadline:
+            timeout = min(timeout, (deadline - time.monotonic()) / (len(models) - i))
+            if timeout < 1:
+                failures.append("out of time")
+                break
         try:
-            return json.loads(call(prompt, schema, extra))
+            return json.loads(call(prompt, schema, extra, timeout))
         except Exception as e:  # no network, rate limit, server not running, timeout or a malformed reply
             failures.append(f"{name}: {type(e).__name__}: {e}")
             logging.getLogger(__name__).warning("%s", failures[-1])
@@ -183,6 +191,15 @@ def generate_questions(skill_name, difficulty, count, client=None, conceptual=Tr
     return questions
 
 
+def _plan_deadline():
+    """One deadline for the whole web request, which may write more than one plan."""
+    if not has_app_context():
+        return time.monotonic() + PLAN_WAIT
+    if "plan_deadline" not in g:
+        g.plan_deadline = time.monotonic() + PLAN_WAIT
+    return g.plan_deadline
+
+
 def write_activities(goal_name, steps, client=None):
     """{skill id: {activities, revision}} for study plan steps. Raises GenerationError.
 
@@ -202,7 +219,7 @@ def write_activities(goal_name, steps, client=None):
         f"A college student is working towards {goal_name}. For each study step below, write `activities`: "
         "2 or 3 hands-on practice activities that fit the hours, and `revision`: 1 or 2 suggestions for "
         "revising it later. Plain text, one item per line, no markdown. Put the step's id (before the colon) "
-        "in `skill`.\n" + "\n".join(lines), PLAN_SCHEMA, client)["steps"]
+        "in `skill`.\n" + "\n".join(lines), PLAN_SCHEMA, client, _plan_deadline())["steps"]
     wanted = {x["skill"] for x in steps}
     texts = {d["skill"]: {k: d[k].strip()[:MAX_STEP_TEXT] for k in ("activities", "revision")}
              for d in drafts if d["skill"] in wanted}
