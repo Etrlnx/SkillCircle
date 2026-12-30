@@ -1,0 +1,166 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { api } from './api.js'
+import App from './App.jsx'
+import Calendar from './Calendar.jsx'
+import { STRINGS } from './i18n.js'
+import { atNight, fits, freeTimes, slotKey } from './pages/Sessions.jsx'
+import StudyPlan from './pages/StudyPlan.jsx'
+
+// {path: [status, body]}: what the server answers; anything else is a 401, as when logged out
+let answers
+beforeEach(() => {
+  answers = {}
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+  vi.stubGlobal('fetch', vi.fn(async (url) => {
+    const [status, body] = answers[url.replace('/api', '')] ?? [401, { error: 'please log in' }]
+    return new Response(JSON.stringify(body), { status })
+  }))
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+const open = (path) => render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>)
+
+test('api throws the server\'s message and announces a lost login and a change', async () => {
+  const heard = []
+  const listen = (e) => heard.push(e.type)
+  addEventListener('logged-out', listen)
+  addEventListener('changed', listen)
+  await expect(api('/credits')).rejects.toMatchObject({ message: 'please log in', status: 401 })
+  await expect(api('/auth/login', { method: 'POST', body: {} })).rejects.toThrow('please log in') // a wrong password
+  expect(heard).toEqual(['logged-out'])
+  answers['/sessions'] = [200, []]
+  await api('/sessions')
+  await api('/sessions', { method: 'POST', body: {} })
+  expect(heard).toEqual(['logged-out', 'changed'])
+  removeEventListener('logged-out', listen)
+  removeEventListener('changed', listen)
+})
+
+test('a visitor to a private page gets the login form, which shows why a login failed', async () => {
+  answers['/auth/login'] = [401, { error: 'wrong email or password' }]
+  open('/sessions')
+  await screen.findByRole('heading', { name: 'Log in' })
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@b.in' } })
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } })
+  fireEvent.submit(screen.getByLabelText('Email').closest('form'))
+  expect((await screen.findByRole('alert')).textContent).toBe('wrong email or password')
+  const [, sent] = fetch.mock.calls.find(([url]) => url === '/api/auth/login')
+  expect(JSON.parse(sent.body)).toEqual({ email: 'a@b.in', password: 'secret', teacher: false })
+})
+
+test.each(['/', '/signup', '/teacher/signup', '/reset', '/privacy'])('%s renders for a visitor', async (path) => {
+  open(path)
+  await waitFor(() => expect(screen.getAllByRole('heading').length).toBeGreaterThan(0))
+})
+
+test('the calendar uses campus days: 20:00 UTC on the 14th is already the 15th', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-14T20:00:00Z') })
+  answers['/activity'] = [200, { '2026-01-02': { learned: 1, taught: 1, quizzes: 0 } }]
+  render(<Calendar />)
+  await screen.findByText('January 2026')
+  expect(screen.getByText('15').getAttribute('aria-current')).toBe('date')
+  expect(screen.getByText('16').disabled).toBe(true)
+  expect(screen.getByText('2').dataset.level).toBe('2')
+  expect(screen.getByText('1').style.gridColumnStart).toBe('4') // 1 January 2026 is a Thursday
+})
+
+test('an outdated study plan is shown at once, then replaced by its rewrite', async () => {
+  const plan = (hours, outdated) => ({ id: 1, goal: 'sql', hours_per_week: 6, target_date: '2026-03-01', total_hours: hours,
+    finish: '2026-02-01', realistic: true, ai_failed: false, steps: [], outdated })
+  answers['/study-plans'] = [200, [plan(10, true)]]
+  let finish // the model takes its time
+  const written = new Promise((resolve) => { finish = resolve })
+  const server = fetch
+  vi.stubGlobal('fetch', vi.fn(async (url, sent) => {
+    if (url !== '/api/study-plans/refresh') return server(url, sent)
+    await written
+    return new Response(JSON.stringify([plan(12, false)]))
+  }))
+  answers['/skill-tree'] = [200, { nodes: [{ id: 'sql', name: 'SQL', mastered: false, goal: true }] }]
+  render(<StudyPlan />)
+  await screen.findByText(/^10 h in total/)
+  finish()
+  await screen.findByText(/^12 h in total/)
+  const refreshes = fetch.mock.calls.filter(([url]) => url === '/api/study-plans/refresh')
+  expect(refreshes.map(([, sent]) => sent.method)).toEqual(['POST'])
+})
+
+test('booking slots follow the campus clock', () => {
+  // Monday 5 January 2026: 10:00 IST is 04:30 UTC. 01:00 on Tuesday still belongs to Monday.
+  const ten = new Date('2026-01-05T04:30:00Z')
+  expect(slotKey(ten)).toBe('0-10')
+  expect(slotKey(new Date('2026-01-05T19:30:00Z'))).toBe('0-1')
+  // 10:30 for an hour runs into 11:00, so both hours must be free
+  const halfPast = new Date('2026-01-05T05:00:00Z')
+  expect(fits(new Set(['0-10']), halfPast, 0.5)).toBe(true)
+  expect(fits(new Set(['0-10']), halfPast, 1)).toBe(false)
+  expect(fits(new Set(['0-10', '0-11']), halfPast, 1)).toBe(true)
+  // 19:00 for one hour ends at 20:00, when meeting in person stops
+  const seven = new Date('2026-01-05T13:30:00Z')
+  expect([atNight(seven, 1), atNight(seven, 1.5)]).toEqual([false, true])
+})
+
+test('free times are the ones still to come', () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-05T04:45:00Z') }) // Monday 10:15 IST
+  const found = freeTimes(new Set(['0-10']))
+  expect(found.flatMap((x) => x.times.map((at) => at.toISOString()))).toEqual([
+    '2026-01-05T05:00:00.000Z', '2026-01-12T04:30:00.000Z', '2026-01-12T05:00:00.000Z']) // 10:00 today has passed
+})
+
+test('every translation keeps the placeholders of its English text', () => {
+  const names = (text) => (text.match(/\{\w+\}/g) ?? []).sort()
+  for (const [english, translations] of Object.entries(STRINGS)) {
+    expect(translations, english).toHaveLength(2)
+    for (const text of translations) expect(names(text), english).toEqual(names(english))
+  }
+})
+
+test('a visitor can read the site in Hindi, and an error with a value in it too', async () => {
+  answers['/auth/login'] = [403, { error: 'this account is suspended: spam' }]
+  open('/login')
+  fireEvent.change(await screen.findByLabelText('Language'), { target: { value: 'hindi' } })
+  fireEvent.submit((await screen.findByLabelText('ईमेल')).closest('form'))
+  expect((await screen.findByRole('alert')).textContent).toBe('यह खाता निलंबित है: spam')
+  localStorage.clear()
+})
+
+test('quiz answers survive a login that runs out, and logging in returns to the quiz', async () => {
+  const quiz = { id: 7, kind: 'practice', skill: 'sql', exam: false, started: false, strikes: 0,
+    questions: [{ id: 1, prompt: 'One?', options: ['a', 'b'] }, { id: 2, prompt: 'Two?', options: ['c', 'd'] }] }
+  const me = { id: 1, email: 'a@b.in', name: 'A', role: 'student', email_confirmed: true, languages: ['english'] }
+  Object.assign(answers, { '/auth/me': [200, me], '/auth/login': [200, me], '/quizzes': [201, quiz],
+    '/dashboard': [200, {}], '/notifications': [200, { unread: 0, items: [] }], '/credits': [200, { balance: 3, committed: 0 }] })
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  open('/quiz/practice?skill=sql')
+  fireEvent.click(await screen.findByLabelText('b'))
+  fireEvent.click(screen.getByLabelText('c'))
+  fireEvent.click(screen.getByRole('button', { name: 'Submit answers' })) // the server answers 401
+  await screen.findByRole('heading', { name: 'Log in' })
+  fireEvent.submit(screen.getByLabelText('Email').closest('form'))
+  expect((await screen.findByLabelText('b')).checked).toBe(true)
+  expect(screen.getByLabelText('c').checked).toBe(true)
+  answers['/quizzes/7/answers'] = [200, { score: 2, total: 2, mastery: 0.5 }]
+  fireEvent.click(screen.getByRole('button', { name: 'Submit answers' }))
+  await screen.findByText('You got 2 of 2.')
+  expect(localStorage.getItem('quiz-7')).toBe(null)
+})
+
+test('matches point to group seats only where a teacher has a price', async () => {
+  const teacher = (id, price) => ({ teacher_id: id, name: `T${id}`, account: null, price, score: 50, reasons: [], mutual: [], streak: 0 })
+  const goal = (skill, x) => ({ skill, blocked: null, teachers: [x] })
+  Object.assign(answers, {
+    '/auth/me': [200, { id: 1, email: 'a@b.in', name: 'A', role: 'student', email_confirmed: true, languages: ['english'] }],
+    '/matches': [200, [goal('sql', teacher(2, null)), goal('git', teacher(3, { per_hour: 10, discount: 0 }))]],
+    '/match-requests': [200, []], '/cycles': [200, []], '/skills': [200, []], '/dashboard': [200, {}],
+    '/notifications': [200, { unread: 0, items: [] }], '/credits': [200, { balance: 3, committed: 0 }] })
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  open('/matches')
+  await screen.findByText('T3')
+  expect(screen.getAllByRole('link', { name: 'Group sessions' })).toHaveLength(1)
+})
