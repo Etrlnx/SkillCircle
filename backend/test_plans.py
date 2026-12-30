@@ -148,7 +148,10 @@ def test_getting_stuck_regenerates_the_plan_and_offers_another_teacher(app, writ
     edit(learner, plan["id"], "python_basics")
 
     stuck_in_pandas(app, lee, first)
-    [plan] = learner.get("/api/study-plans").json
+    [stale] = learner.get("/api/study-plans").json
+    assert stale["outdated"] and len(writer) == 1          # reading says so, and leaves it at that
+    [plan] = learner.post("/api/study-plans/refresh").json
+    assert not plan["outdated"]
     basics, pandas = plan["steps"]
     assert pandas["stuck"] and pandas["weak_prerequisites"] == ["python_basics"]
     assert pandas["peer"]["teacher_id"] == second          # not the one they were stuck with
@@ -156,7 +159,7 @@ def test_getting_stuck_regenerates_the_plan_and_offers_another_teacher(app, writ
     [asked] = writer[1]
     assert asked["skill"] == "pandas" and asked["stuck"] and asked["weak"] == ["Python Basics"]
 
-    learner.get("/api/study-plans")
+    learner.post("/api/study-plans/refresh")
     assert len(writer) == 2                                # once per time they get stuck
 
 

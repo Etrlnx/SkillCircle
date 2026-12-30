@@ -4,6 +4,7 @@ Run the API in development:   flask --app backend run --debug
 Seed or refresh skills:       flask --app backend seed-skills
 Load starter questions:       flask --app backend import-questions
 Make someone an admin:        flask --app backend promote-admin someone@college.ac.in
+Let someone reset a password: flask --app backend reset-code someone@college.ac.in   (when no email is set up)
 Propose exchange cycles:      flask --app backend form-cycles
 Fill a throwaway database:    flask --app backend seed-demo   (DEMO.md)
 
@@ -13,7 +14,8 @@ Configuration comes from environment variables:
   ALLOWED_EMAIL_SUFFIXES  comma-separated email domain endings allowed to sign up (default empty: any domain)
   SHOP_TEST_MODE        1 lets users add credits without paying, for demos
   COLLEGE_EMAIL_DOMAINS   comma-separated college domains a teacher can verify with by emailed code
-  SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM   mail server for those codes (STARTTLS, port 587)
+  SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM   mail server (STARTTLS, port 587) for those
+                          codes, password resets and the email check at sign-up, which is off without it
   SESSION_COOKIE_SECURE   1: send the login cookie over HTTPS only (set it on a public server)
 """
 import json
@@ -23,6 +25,7 @@ import sqlite3
 import sys
 from datetime import timedelta
 from pathlib import Path
+from threading import Lock
 
 import click
 from flask import Flask, abort, jsonify, request, send_from_directory
@@ -43,7 +46,7 @@ SKILLS_FILE = ROOT / "synthetic" / "skills.json"
 QUESTIONS_FILE = ROOT / "instance" / "questions.json"  # holds the answers, so it stays out of git
 FRONTEND_DIST = ROOT / "frontend" / "dist"
 MAX_BODY_BYTES = 1_000_000  # far above any form in the app
-SESSION_IDLE_LIMIT = timedelta(minutes=30)  # README "Trust and safety"; every request restarts it
+SESSION_IDLE_LIMIT = timedelta(minutes=30)  # docs/RULES.md "Trust and safety"; every request restarts it
 
 
 @event.listens_for(Engine, "connect")
@@ -88,24 +91,31 @@ def create_app(test_config=None):
         if Skill.query.count() == 0:
             seed_skills(json.loads(SKILLS_FILE.read_text()))
 
+    from .accounts import bp as accounts_bp
     from .api import bp as api_bp
-    from .auth import bp as auth_bp
+    from .auth import bp as auth_bp, new_code, save_code
+    from .booking import bp as booking_bp
     from .exchange import bp as exchange_bp, form_cycles
     from .groups import bp as groups_bp
     from .matching import bp as matching_bp
     from .notifications import bp as notifications_bp
     from .plans import bp as plans_bp
     from .pricing import bp as pricing_bp
+    from .progress import bp as progress_bp
     from .quizzes import bp as quizzes_bp
     from .safety import bp as safety_bp
     from .sessions import bp as sessions_bp
     from .shop import bp as shop_bp
+    from .upkeep import start as start_upkeep
     from .verification import bp as verification_bp
     app.register_blueprint(auth_bp)
+    app.register_blueprint(accounts_bp)
     app.register_blueprint(groups_bp)
     app.register_blueprint(shop_bp)
     app.register_blueprint(api_bp)
     app.register_blueprint(sessions_bp)
+    app.register_blueprint(booking_bp)
+    app.register_blueprint(progress_bp)
     app.register_blueprint(quizzes_bp)
     app.register_blueprint(matching_bp)
     app.register_blueprint(exchange_bp)
@@ -114,6 +124,14 @@ def create_app(test_config=None):
     app.register_blueprint(notifications_bp)
     app.register_blueprint(safety_bp)
     app.register_blueprint(verification_bp)
+
+    upkeep_started = Lock()
+
+    @app.before_request
+    def upkeep():
+        """Start it with the first request, so that flask commands and tests run without it."""
+        if not app.testing and upkeep_started.acquire(blocking=False):  # never released
+            start_upkeep(app)
 
     @app.before_request
     def refuse_other_sites():
@@ -191,6 +209,18 @@ def create_app(test_config=None):
         user.role = "admin"
         db.session.commit()
         click.echo(f"{user.email} is now an admin")
+
+    @app.cli.command("reset-code")
+    @click.argument("email")
+    def reset_code(email):
+        """Print a one-day code with which this person can choose a new password. Check who is asking first."""
+        user = User.query.filter_by(email=email.strip().lower()).one_or_none()
+        if user is None:
+            raise click.ClickException(f"no user with email {email}")
+        code = new_code()
+        save_code(user.id, "reset", code, timedelta(days=1))
+        db.session.commit()
+        click.echo(f"{code}: to be entered at /reset within a day")
 
     return app
 

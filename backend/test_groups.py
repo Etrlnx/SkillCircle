@@ -8,6 +8,7 @@ from backend.test_matching import person
 from backend.test_pricing import top_up
 from backend.test_sessions import DAYTIME, confirm, money, take_quizzes
 from backend.test_teachers import TEACHER
+from backend.upkeep import run_due
 
 _days = count(40)  # away from the days other tests book
 
@@ -82,6 +83,7 @@ def test_a_group_with_fewer_than_three_is_off_and_charges_nobody(app):
     for client in (asha, bala):
         client.post(f"/api/groups/{group['id']}/join")
     begin(app, group["id"])
+    run_due(app)
     [s] = asha.get("/api/sessions").json
     assert s["status"] == "cancelled" and s["group"]
     assert confirm(asha, s["id"]).status_code == 409
@@ -99,3 +101,31 @@ def test_the_host_can_call_a_group_off_and_its_time_is_taken_meanwhile(app):
     assert asha.post(f"/api/groups/{group['id']}/cancel").status_code == 404
     assert teacher.post(f"/api/groups/{group['id']}/cancel").json["groups"] == []
     assert asha.get("/api/credits").json["committed"] == 0
+
+
+def test_a_group_needs_a_language_in_common(app):
+    teacher, _ = host(app)
+    group = open_group(teacher).json["groups"][0]
+    tara, uid = person(app, "tara", languages=("tamil",), wants=["pandas"])
+    top_up(app, uid, 20)
+    assert tara.get("/api/groups").json["groups"] == []
+    r = tara.post(f"/api/groups/{group['id']}/join")
+    assert r.status_code == 409 and "language" in r.json["error"]
+
+
+def test_the_host_changes_the_link_for_every_seat(app):
+    teacher, _ = host(app)
+    group = open_group(teacher).json["groups"][0]
+    asha, bala = student(app, "asha"), student(app, "bala")
+    for client in (asha, bala):
+        client.post(f"/api/groups/{group['id']}/join")
+    url = f"/api/groups/{group['id']}/location"
+    assert asha.put(url, json=dict(location="x")).status_code == 404
+    assert teacher.put(url, json=dict(location="meet.example/new")).json["groups"][0]["location"] == "meet.example/new"
+    [a], [b] = asha.get("/api/sessions").json, bala.get("/api/sessions").json
+    assert a["location"] == b["location"] == "meet.example/new"
+    assert "location" in [n["kind"] for n in asha.get("/api/notifications").json["items"]]
+    url = f"/api/sessions/{a['id']}/location"
+    assert asha.put(url, json=dict(location="x")).status_code == 403
+    assert teacher.put(url, json=dict(location="meet.example/2")).status_code == 200
+    assert bala.get("/api/sessions").json[0]["location"] == "meet.example/2"

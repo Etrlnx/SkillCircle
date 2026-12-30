@@ -2,7 +2,7 @@
 
 The selection rules are in core/exchange.py. `flask --app backend form-cycles` runs them over everyone who
 isn't already in a cycle. A swap formed from match requests (matching.py) is the same kind of cycle, already
-active. Sessions booked under an active cycle move no credits, within the gap limit (sessions.py).
+active. Sessions booked under an active cycle move no credits, within the gap limit (booking.py).
 """
 from datetime import timedelta
 
@@ -12,11 +12,13 @@ from core.credits import SWAP_MAX_GAP_HOURS
 from core.exchange import ACCEPT_HOURS, select_cycles
 
 from .auth import login_required
+from .booking import slots_of
 from .matching import ranked_teachers, still_matches
 from .models import ExchangeCycle, ExchangeCycleMember, LearningGoal, db, locked, utc_now
 from .notifications import notify
+from .progress import booking_block
 from .safety import name_of
-from .sessions import booking_block, end_cycle, slots_of
+from .sessions import end_cycle
 
 bp = Blueprint("exchange", __name__, url_prefix="/api")
 
@@ -28,8 +30,11 @@ def members_of(cycle_id):
 
 
 def open_memberships():
+    """Places in active cycles and in proposals that can still be accepted, whether or not upkeep.py has closed the
+    expired ones yet."""
     return (ExchangeCycleMember.query.join(ExchangeCycle, ExchangeCycle.id == ExchangeCycleMember.cycle_id)
-            .filter(ExchangeCycle.status.in_(OPEN)))
+            .filter(ExchangeCycle.status.in_(OPEN),
+                    (ExchangeCycle.status == "active") | (ExchangeCycle.expires_at >= utc_now())))
 
 
 def expire_proposals():
@@ -104,8 +109,6 @@ def cycle_json(cycle):
 @login_required
 def list_cycles():
     """The user's proposed and active cycles, newest first."""
-    expire_proposals()
-    db.session.commit()
     ids = [m.cycle_id for m in open_memberships().filter(ExchangeCycleMember.user_id == g.user.id)]
     cycles = ExchangeCycle.query.filter(ExchangeCycle.id.in_(ids)).order_by(ExchangeCycle.id.desc())
     return jsonify([cycle_json(c) for c in cycles])

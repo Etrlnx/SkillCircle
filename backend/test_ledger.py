@@ -1,7 +1,7 @@
 """M11 ledger tests: what must stay true of the credits over whole flows, with hand-worked numbers.
 
 books() checks the invariants after each flow: a balance is the sum of its entries, a session is charged or
-penalised once, and swaps move nothing but no-show penalties (README "Credits and learning hours").
+penalised once, and swaps move nothing but no-show penalties (docs/RULES.md "Credits and learning hours").
 """
 import threading
 import time

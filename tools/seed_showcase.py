@@ -1,6 +1,7 @@
 """Add eight @demo.test accounts with a lived-in history, for showing the site to a reviewer.
 
-    python tools/seed_showcase.py            # into instance/skillcircle.db, or DATABASE_URL
+    python tools/seed_showcase.py              # into instance/skillcircle.db, or DATABASE_URL
+    python tools/seed_showcase.py --practice   # only fill the activity calendars of accounts already there
 
 Showcase accounts: aarav, meera (students), kavya, arjun (teachers). Supporting: rohan, sana (students),
 vikram, nisha (teachers). Everything goes through the app's own API with a simulated clock, so credits,
@@ -25,10 +26,12 @@ load_dotenv(ROOT / ".env")  # the study plan's model keys, as `flask run` would 
 
 import backend.models as models
 from backend import create_app
+from backend.auth import password_mark
 from backend.ledger import give_starter_credits
 from backend.exchange import form_cycles
 from backend.quizzes import option_order
-from core.bkt import grade
+from backend.upkeep import run_due
+from core.mastery import grade
 
 IST = timezone(timedelta(hours=5, minutes=30))
 REAL_NOW = datetime.now(IST)
@@ -461,9 +464,42 @@ def seed(app, password):
         call(who, "PUT", f"/study-plans/{plan['id']}/steps/{step}", dict(zip(("activities", "revision"), NOTES[who])))
     for who in TEACHES:
         set_skills(who, FINAL_GOALS[who])
-    for who in ids:
-        call(who, "GET", "/notifications")
+    run_due(app)
     return ids
+
+
+def practise(app):
+    """Fill the eight activity calendars with practice quizzes around the lessons these accounts had together: both
+    people go over the topic the day before, and the learner again two days after. Practice isn't scored, so mastery,
+    credits and ratings stay as they are. A day already practised is skipped, so this can run again. Returns how many."""
+    emails = [f"{who}@demo.test" for who in (*STUDENTS, *TEACHERS)]
+    with app.app_context():
+        marks = {u.id: password_mark(u) for u in models.User.query.filter(models.User.email.in_(emails))}
+        people = set(marks)
+        lessons = [s for s in models.LearningSession.query.filter_by(
+            status="completed", learner_confirmed=True, teacher_confirmed=True) if {s.learner_id, s.teacher_id} <= people]
+        wanted = {(s.starts_at.replace(tzinfo=timezone.utc).astimezone(IST) + timedelta(days=days), user, s.skill_id)
+                  for s in lessons for user, days in ((s.learner_id, -1), (s.teacher_id, -1), (s.learner_id, 2))}
+        done = {(q.submitted_at.replace(tzinfo=timezone.utc).astimezone(IST).date(), q.user_id, q.skill_id)
+                for q in models.Quiz.query.filter_by(kind="practice") if q.submitted_at}
+    added = 0
+    for moment, user, skill in sorted(wanted):
+        if moment > REAL_NOW or (moment.date(), user, skill) in done:
+            continue
+        Clock.at = moment
+        client = app.test_client()
+        with client.session_transaction() as login:
+            login["user_id"], login["mark"] = user, marks[user]
+        quiz = client.post("/api/quizzes", json=dict(kind="practice", skill=skill))
+        if quiz.status_code == 409:  # an open quiz of theirs uses the practice questions
+            continue
+        answers = dict(answers=[0] * len(quiz.json["questions"]))
+        if client.post(f"/api/quizzes/{quiz.json['id']}/answers", json=answers).status_code != 200:
+            raise RuntimeError(f"practice quiz {quiz.json['id']} was not accepted")
+        done.add((moment.date(), user, skill))
+        added += 1
+    Clock.at = REAL_NOW
+    return added
 
 
 def tag_subtopics(app):
@@ -482,11 +518,15 @@ def tag_subtopics(app):
 
 if __name__ == "__main__":
     app = create_app()
+    app.testing = True  # no background upkeep: it would see the simulated clock
+    if "--practice" in sys.argv:
+        sys.exit(print("practice quizzes added:", practise(app)))
     app.config["SHOP_TEST_MODE"] = True  # the history buys credits, which takes no payment
     note = Path(os.environ.get("DEMO_ACCOUNTS_FILE", ROOT / "instance" / "demo_accounts.txt"))
     print("questions tagged with a subtopic:", tag_subtopics(app))
     password = secrets.token_urlsafe(9)
     seed(app, password)
+    print("practice quizzes added:", practise(app))
     note.write_text("".join(f"{who}@demo.test ({'teacher' if who in TEACHERS else 'student'} log in page)\n"
                             for who in (*STUDENTS, *TEACHERS)) + f"password for all: {password}\n", "utf-8")
     print("done; logins are in", note)

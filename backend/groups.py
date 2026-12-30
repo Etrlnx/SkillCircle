@@ -1,8 +1,8 @@
-"""Group sessions (README "Group sessions"): a teacher account opens a class and students take seats in it.
+"""Group sessions (docs/RULES.md "Group sessions"): a teacher account opens a class and students take seats in it.
 
 Each seat is an ordinary session between that student and the teacher, so quizzes, confirming, credits, refunds
 and help tickets work as for one-to-one. A group that has fewer than MIN_SEATS students at its start is off and
-nobody is charged. There is no scheduler, so that is decided the next time anyone reads sessions or groups.
+nobody is charged: upkeep.py decides that.
 """
 from flask import Blueprint, abort, g, jsonify
 
@@ -12,13 +12,16 @@ from core.pricing import round_half_up
 
 from .api import mastery_of
 from .auth import json_body, login_required
-from .ledger import balance, starter_left
+from .booking import clashes, slots_of, teaches, when_and_where
+from .ledger import balance, committed_credits, starter_left
+from .matching import languages_of
 from .models import (GroupSeat, GroupSession, LearningSession, SessionMastery, SessionPrice, SkillOffered, Teacher,
                      db, locked, utc_now)
 from .notifications import notify, notify_session
 from .pricing import seat_quote
+from .progress import CAMPUS_OFFSET, booking_block
 from .safety import blocked, name_of
-from .sessions import (CAMPUS_OFFSET, booking_block, clashes, committed_credits, slots_of, teaches, when_and_where)
+from .sessions import meeting_place
 
 bp = Blueprint("groups", __name__, url_prefix="/api/groups")
 
@@ -56,6 +59,21 @@ def close_small_groups():
         db.session.commit()
 
 
+def move_group(group, location):
+    """Change where the group meets, for every seat, and tell the students. The caller commits."""
+    if location == group.location:
+        return
+    group.location = location
+    for s in seats_of(group.id):
+        s.location = location
+        notify_session(s.learner_id, "location", s)
+
+
+def share_language(user_id, other_id):
+    spoken = languages_of([user_id, other_id])
+    return bool(spoken[user_id] & spoken[other_id])
+
+
 def group_json(group):
     seats = seats_of(group.id)
     mine = next((s for s in seats if s.learner_id == g.user.id), None)
@@ -69,11 +87,12 @@ def group_json(group):
 
 
 def groups_json():
-    close_small_groups()
     uid = g.user.id
     rows = (GroupSession.query.filter(GroupSession.status == "open", GroupSession.starts_at > utc_now())
             .order_by(GroupSession.starts_at, GroupSession.id))
     shown = [group_json(x) for x in rows if x.teacher_id == uid or not blocked(uid, x.teacher_id)]
+    # as in matching, only teachers with a common language; a seat already taken stays in sight
+    shown = [x for x in shown if x["hosting"] or x["joined"] or share_language(uid, x["teacher_id"])]
     hosts = db.session.get(Teacher, uid) is not None
     offered = [o.skill_id for o in SkillOffered.query.filter_by(user_id=uid)] if hosts else []
     skills = [dict(skill=k, per_hour=seat_quote(uid, k)["per_hour"]) for k in sorted(offered) if teaches(uid, k)]
@@ -131,6 +150,8 @@ def join_group(group_id):
         abort(400, "you are hosting this group")
     if not teaches(group.teacher_id, group.skill_id):
         abort(409, "this group session is closed")
+    if not share_language(uid, group.teacher_id):
+        abort(409, "you and this teacher have no language in common")
     seats = seats_of(group.id)
     if any(s.learner_id == uid for s in seats):
         abort(409, "you already have a seat")
@@ -155,6 +176,21 @@ def join_group(group_id):
     notify_session(group.teacher_id, "booked", s)
     db.session.commit()
     return groups_json(), 201
+
+
+@bp.put("/<int:group_id>/location")
+@login_required
+def set_group_location(group_id):
+    """{location}: the host adds or changes the meeting link or place before the start. Once it has started, they
+    do it from any student's session."""
+    group = locked(GroupSession, group_id)
+    if group is None or group.teacher_id != g.user.id:
+        abort(404, "no such group session")
+    if group.status != "open" or group.starts_at <= utc_now():
+        abort(409, "this group session is closed")
+    move_group(group, meeting_place(json_body().get("location"), group.mode))
+    db.session.commit()
+    return groups_json()
 
 
 @bp.post("/<int:group_id>/cancel")

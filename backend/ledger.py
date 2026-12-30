@@ -15,11 +15,11 @@ def starter_due(user_id):
     return not CreditEntry.query.filter_by(user_id=user_id, reason="starter").first()
 
 
-def give_starter_credits(user_id):
+def give_starter_credits(user_id, amount=STARTER_CREDITS):
     """Once per account, when it is shown to belong to a college (verification.py), so that made-up accounts
     start with nothing to pass on. The caller commits."""
     if starter_due(user_id):
-        db.session.add(CreditEntry(user_id=user_id, amount=STARTER_CREDITS, reason="starter"))
+        db.session.add(CreditEntry(user_id=user_id, amount=amount, reason="starter"))
 
 
 def balance(user_id):
@@ -60,6 +60,14 @@ def is_settled(session_id):
 
 def is_refunded(session_id):
     return CreditEntry.query.filter_by(session_id=session_id, reason="refund").first() is not None
+
+
+def committed_credits(user_id):
+    """Credits promised to booked sessions that have not been charged yet."""
+    open_sessions = LearningSession.query.filter(LearningSession.learner_id == user_id,
+                                                 LearningSession.status != "cancelled",
+                                                 LearningSession.cycle_id.is_(None))  # swaps cost nothing
+    return sum(cost_of(s) for s in open_sessions if not is_settled(s.id))
 
 
 def refund(s):

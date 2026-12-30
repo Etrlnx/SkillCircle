@@ -1,8 +1,9 @@
-"""Study plan endpoints (M9, README "AI tools").
+"""Study plan endpoints (M9, docs/RULES.md "AI tools").
 
 The plan's steps, hours and dates come from the rules (core/plan.py); the LLM only writes each step's practice
 activities and revision suggestions, so a plan still works without it. The recommended peer and the stuck flags
-are worked out each time the plan is read. A plan is rebuilt when the learner is newly stuck on one of its steps.
+are worked out each time the plan is read. A plan is rebuilt when the learner is newly stuck on one of its steps:
+the page asks for that (refresh_plans) when a plan says it is outdated.
 Text the learner has edited is never replaced.
 """
 from datetime import date
@@ -18,8 +19,8 @@ from .auth import json_body, login_required
 from .generator import MAX_STEP_TEXT, GenerationError, write_activities
 from .limits import AI_PLAN_CALLS, PLAN_BUILDS, limit, take
 from .matching import ranked_teachers
-from .models import LearningGoal, Skill, StudyPlan, db, locked
-from .sessions import confirmed_sessions, topic_state, utc_now
+from .models import LearningGoal, Skill, StudyPlan, db, locked, utc_now
+from .progress import confirmed_sessions, topic_state
 
 bp = Blueprint("plans", __name__, url_prefix="/api/study-plans")
 
@@ -39,7 +40,7 @@ def plans_of(user_id):
 
 
 def stuck_steps(user_id, goal_id):
-    """Skills on the way to the goal that the learner is stuck on (README "Cutoff rules"), in study order."""
+    """Skills on the way to the goal that the learner is stuck on (docs/RULES.md "Cutoff rules"), in study order."""
     tree, mastery = load_skills()[1], mastery_of(user_id)
     return [k for k in tree.learning_path(goal_id, mastery) if topic_state(user_id, k, tree, mastery)["stuck"]]
 
@@ -97,9 +98,8 @@ def replace(row, plan):
     row.plan = plan
 
 
-def refresh_if_stuck(row):
-    """Regenerate a plan whose learner has become stuck on one of its steps since it was built."""
-    stuck = stuck_steps(row.user_id, row.goal_skill_id)
+def refresh_if_stuck(row, stuck):
+    """Regenerate a plan whose learner has become stuck on one of its steps since it was built. stuck: stuck_steps."""
     if set(stuck) - set(row.plan["stuck"]):
         replace(row, build(row.user_id, row.goal_skill_id, row.hours_per_week, row.target_date, old=row.plan))
     elif stuck != row.plan["stuck"]:
@@ -125,18 +125,24 @@ def plan_json(row):
                           in_goals=skill in goals,
                           peer=None if done else recommended_peer(row.user_id, goal, state["stuck"])))
     stored = {k: row.plan[k] for k in ("total_hours", "finish", "realistic", "needed_hours_per_week", "ai_failed")}
-    return dict(stored, id=row.id, goal=row.goal_skill_id, hours_per_week=row.hours_per_week,
+    return dict(stored, id=row.id, outdated=stuck_steps(row.user_id, row.goal_skill_id) != row.plan["stuck"], goal=row.goal_skill_id, hours_per_week=row.hours_per_week,
                 target_date=row.target_date.isoformat(), steps=steps)
 
 
 @bp.get("")
 @login_required
 def list_plans():
-    plans = plans_of(g.user.id).values()
-    for row in plans:
-        refresh_if_stuck(row)
+    return jsonify([plan_json(row) for row in plans_of(g.user.id).values()])
+
+
+@bp.post("/refresh")
+@login_required
+def refresh_plans():
+    """Bring the plans marked "outdated" up to date with where the learner is stuck now. Returns all the plans."""
+    for row in plans_of(g.user.id).values():
+        refresh_if_stuck(row, stuck_steps(row.user_id, row.goal_skill_id))
         db.session.commit()  # per plan, so no row stays locked while the LLM writes the next one
-    return jsonify([plan_json(row) for row in plans])
+    return list_plans()
 
 
 @bp.post("")

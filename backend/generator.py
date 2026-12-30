@@ -1,4 +1,4 @@
-"""The LLM calls: quiz questions (M4, README "Assessment") and study plan text (M9, "AI tools").
+"""The LLM calls: quiz questions (M4, docs/RULES.md "Assessment") and study plan text (M9, "AI tools").
 
 Generated questions are only drafts: an admin approves them into the bank before any quiz uses them.
 Study plan text is advice the learner can edit; the plan itself is built without it (core/plan.py).

@@ -1,4 +1,4 @@
-"""The credit shop (README "Credit shop"): buying credits, and cashing them out for verified teachers.
+"""The credit shop (docs/RULES.md "Credit shop"): buying credits, and cashing them out for verified teachers.
 
 No money moves through the app. Buying works only with SHOP_TEST_MODE=1, where credits are added free of charge.
 A cash-out is a request an admin marks as paid or rejects; the credits are held from the moment it is made.
@@ -11,11 +11,10 @@ from flask import Blueprint, abort, current_app, g, jsonify
 from core.credits import BUY_RUPEES, PAYOUT_HOLD_DAYS, REDEEM_RUPEES
 
 from .auth import admin_required, json_body, login_required
-from .ledger import balance, is_refunded, starter_due
+from .ledger import balance, committed_credits, is_refunded, starter_due
 from .models import CreditEntry, LearningSession, Payout, SessionPrice, Teacher, Ticket, User, Verification, db, locked, utc_now
 from .notifications import notify
 from .safety import name_of
-from .sessions import committed_credits
 
 bp = Blueprint("shop", __name__, url_prefix="/api/shop")
 

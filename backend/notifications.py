@@ -1,15 +1,17 @@
 """In-app notifications (M10): requests, cycle invitations, bookings and reminders.
 
-There is no email and no scheduler: a reminder is written the first time the user's notifications are read
-after it falls due, which the header does on every page.
+There is no email. Reminders are written by upkeep.py once they fall due.
 """
 from datetime import timedelta
 
 from flask import Blueprint, g, jsonify
 
+from core.credits import expected_hours
+
 from .auth import login_required
 from .ledger import is_settled
-from .models import LearningSession, Notification, User, db, locked, utc_now
+from .models import LearningSession, Notification, Skill, db, utc_now
+from .progress import MAX_WARNINGS, warnings_of
 from .safety import blocked, name_of
 
 bp = Blueprint("notifications", __name__, url_prefix="/api/notifications")
@@ -34,51 +36,47 @@ def notify_session(user_id, kind, s):
     notify(user_id, kind, other, session_id=s.id, skill=s.skill_id, starts_at=s.starts_at.isoformat() + "Z")
 
 
-def add_reminders(user_id):
-    """Write the reminders now due: a session starting within a day, and a finished one not yet confirmed."""
-    locked(User, user_id)  # the header and the page ask at once: write each once
-    sent = {(n.kind, n.payload.get("session_id"))
-            for n in Notification.query.filter(Notification.user_id == user_id, Notification.kind.in_(REMINDERS))}
+def add_reminders():
+    """Write the reminders now due, for everyone and each once: a session starting within a day, a finished one not
+    yet confirmed, and each warning a learner earned. The caller commits (upkeep.py)."""
     now = utc_now()
-    mine = LearningSession.query.filter(
-        (LearningSession.learner_id == user_id) | (LearningSession.teacher_id == user_id),
-        LearningSession.status != "cancelled",
-        LearningSession.starts_at <= now + timedelta(hours=REMIND_BEFORE_HOURS))
-    for s in mine:
-        confirmed = s.learner_confirmed if user_id == s.learner_id else s.teacher_confirmed
+    due = []  # (user id, kind, session)
+    for s in LearningSession.query.filter(
+            LearningSession.status != "cancelled",
+            LearningSession.starts_at <= now + timedelta(hours=REMIND_BEFORE_HOURS),
+            ~(LearningSession.learner_confirmed & LearningSession.teacher_confirmed)):
         if s.status == "scheduled" and now < s.starts_at:
-            kind = "reminder"
-        elif s.starts_at + timedelta(hours=s.hours) <= now and not confirmed and not is_settled(s.id):
-            kind = "reminder_confirm"
-        else:
-            continue
-        if (kind, s.id) not in sent:
+            due += [(s.learner_id, "reminder", s), (s.teacher_id, "reminder", s)]
+        elif s.starts_at + timedelta(hours=s.hours) <= now and not is_settled(s.id):
+            due += [(user_id, "reminder_confirm", s) for user_id, confirmed in
+                    ((s.learner_id, s.learner_confirmed), (s.teacher_id, s.teacher_confirmed)) if not confirmed]
+    due += warnings_due()
+    sent = {(n.user_id, n.kind, n.payload.get("session_id")) for n in Notification.query.filter(
+        Notification.user_id.in_({user_id for user_id, _, _ in due}), Notification.kind.in_(REMINDERS))}
+    for user_id, kind, s in due:
+        if (user_id, kind, s.id) not in sent:
             notify_session(user_id, kind, s)
-    add_warnings(user_id, sent)
 
 
-def add_warnings(user_id, sent):
-    """Tell a learner about each warning once; the third says the topic is blocked."""
-    from .sessions import MAX_WARNINGS, warnings_of  # here, as sessions imports this module
-
-    topics = db.session.query(LearningSession.skill_id).filter_by(learner_id=user_id).distinct()
-    for (skill_id,) in topics.all():
-        for number, s in enumerate(warnings_of(user_id, skill_id), 1):
-            kind = "warning" if number < MAX_WARNINGS else "topic_blocked"
-            if number <= MAX_WARNINGS and (kind, s.id) not in sent:
-                notify_session(user_id, kind, s)
+def warnings_due():
+    """(learner, kind, session) for every warning in force; the third says the topic is blocked."""
+    # a warning needs the topic's expected hours used up, which few learners have
+    topics = (db.session.query(LearningSession.learner_id, LearningSession.skill_id)
+              .join(Skill, Skill.id == LearningSession.skill_id)
+              .filter(LearningSession.status == "completed", LearningSession.learner_confirmed,
+                      LearningSession.teacher_confirmed)
+              .group_by(LearningSession.learner_id, LearningSession.skill_id, Skill.difficulty)
+              .having(db.func.sum(LearningSession.hours) >= expected_hours(Skill.difficulty)))
+    return [(learner_id, "warning" if number < MAX_WARNINGS else "topic_blocked", s)
+            for learner_id, skill_id in topics.all()
+            for number, s in enumerate(warnings_of(learner_id, skill_id)[:MAX_WARNINGS], 1)]
 
 
 @bp.get("")
 @login_required
 def list_notifications():
     """The newest notifications and how many are unread, without those from anyone blocked since."""
-    from .groups import close_small_groups  # here, as groups imports this module
-
     uid = g.user.id
-    close_small_groups()  # or a group that is off would still ask to be confirmed
-    add_reminders(uid)
-    db.session.commit()
     newest = Notification.query.filter_by(user_id=uid).order_by(Notification.id.desc()).limit(SHOWN)
     shown = [n for n in newest if not blocked(uid, n.payload["from"])]
     return jsonify(unread=sum(not n.read for n in shown),

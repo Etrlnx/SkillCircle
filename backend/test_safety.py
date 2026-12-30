@@ -10,6 +10,7 @@ from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
 from backend.test_exchange import active_ring, ring, run
 from backend.test_matching import accept, person
 from backend.test_sessions import DAYTIME, book, confirm, people, start
+from backend.upkeep import run_due
 
 
 @pytest.fixture(autouse=True)
@@ -180,11 +181,16 @@ def test_reminders_are_written_once_when_due(app):
         db.session.get(LearningSession, sid).starts_at = soon
         db.session.get(LearningSession, later).starts_at = soon + timedelta(hours=2)  # 25 h: not yet
         db.session.commit()
-    assert kinds(learner) == ["reminder"] and kinds(learner) == ["reminder"]
+    assert kinds(learner) == []                                      # upkeep writes them, not reading
+    run_due(app)
+    run_due(app)
+    assert kinds(learner) == ["reminder"]
     assert kinds(teacher).count("reminder") == 1
     start(app, sid)
+    run_due(app)
     assert kinds(learner) == ["reminder_confirm", "reminder"]
     confirm(learner, sid)
+    run_due(app)
     assert kinds(learner) == ["reminder_confirm", "reminder"]        # nothing new once confirmed
     assert kinds(teacher)[0] in ("confirm", "reminder_confirm")
 
@@ -192,6 +198,7 @@ def test_reminders_are_written_once_when_due(app):
 def test_nothing_is_notified_across_a_block(app):
     asha, a, ben, b, waiting = pair(app)
     block(asha, b)
+    run_due(app)
     assert kinds(asha) == [] and kinds(ben) == []                    # old ones are hidden, none are added
 
 

@@ -7,6 +7,7 @@ from backend.models import (CreditEntry, LearningSession, Mastery, MatchRequest,
                             User, db, grant_teaching_pass)
 from backend.sessions import finish
 from backend.test_api import app, signup  # noqa: F401  (app is a fixture)
+from backend.upkeep import run_due
 
 
 def master(app, user_id):
@@ -298,8 +299,10 @@ def test_three_sessions_without_progress_block_the_topic_until_an_admin_clears_i
     body = dict(teacher_id=b, skill="pandas", hours=1, starts_at="2999-01-01T10:00:00Z")
     r = learner.post("/api/sessions", json=body)
     assert r.status_code == 409 and "blocked" in r.json["error"]
+    run_due(app)
     kinds = [n["kind"] for n in learner.get("/api/notifications").json["items"]]
     assert (kinds.count("warning"), kinds.count("topic_blocked")) == (2, 1)
+    run_due(app)
     assert learner.get("/api/notifications").json["items"].__len__() == len(kinds)  # told once
 
     assert learner.post("/api/reports", json=dict(user_id=b, reason="x", session_id=last,
@@ -334,6 +337,7 @@ def test_skipping_a_quiz_does_not_make_the_lesson_free(app):
     with app.app_context():
         db.session.get(LearningSession, skipped_post).starts_at = datetime(2026, 1, 12, 10)  # 48 h have gone by
         db.session.commit()
+    run_due(app)
     assert paid(teacher, skipped_post) and money(learner) == 1.0
     scores = teacher.get("/api/teaching-scores")                       # unquizzed sessions say nothing
     assert scores.status_code == 200 and scores.json["topics"][0]["sessions"] == 0
@@ -372,3 +376,30 @@ def test_booking_reads_free_hours_in_campus_time(app):
     assert at("10:00:00-12:00").status_code == 409                     # 10:00 there is 03:30 IST
     r = at("04:30:00+00:00")                                           # 10:00 IST sent in UTC
     assert r.status_code == 201 and r.json["starts_at"] == f"{day}T04:30:00Z"
+
+
+def test_either_person_can_add_a_meeting_link_until_the_session_ends(app):
+    learner, teacher, a, b = people(app)
+    stranger = app.test_client()
+    signup(stranger, email="other@x.ac.in")
+    sid = book(learner, b).json["id"]
+    url = f"/api/sessions/{sid}/location"
+    assert stranger.put(url, json=dict(location="x")).status_code == 404
+    assert teacher.put(url, json=dict(location="y" * 201)).status_code == 400
+    assert teacher.put(url, json={}).status_code == 400
+    assert teacher.put(url, json=dict(location=" https://meet.example/a ")).json["location"] == "https://meet.example/a"
+    assert [n["kind"] for n in learner.get("/api/notifications").json["items"]].count("location") == 1
+    assert learner.put(url, json=dict(location="")).status_code == 200
+    room = book(learner, b, mode="in_person", location="Library").json["id"]
+    assert learner.put(f"/api/sessions/{room}/location", json=dict(location=" ")).status_code == 400
+    start(app, sid)
+    assert teacher.put(url, json=dict(location="late")).status_code == 409
+
+
+def test_showcase_accounts_are_labelled(app):
+    learner, teacher, a, b = people(app)
+    with app.app_context():
+        db.session.get(User, b).email = "tia@demo.test"
+        db.session.commit()
+    s = book(learner, b).json
+    assert (s["teacher"], s["learner"]) == ("Tia (demo)", "Lee")
