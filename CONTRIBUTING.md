@@ -23,6 +23,13 @@ first (default `instance/skillcircle.db`):
 python tools/migrate.py
 ```
 
+A database older than that needs these first, also with the app stopped; each saves a backup:
+`python tools/convert_slots.py` (three daily slots to one-hour slots), then `python tools/convert_tickets.py`
+(help tickets, refunds and the credit shop).
+
+**After a change to the mastery formula**, `python tools/recalculate_mastery.py` replays every past quiz and lists
+what would change. With the app stopped, `--apply` backs the database up and saves it.
+
 ## Layout
 
 ```

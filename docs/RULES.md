@@ -216,7 +216,7 @@ teacher, minus hours the learner has taught in the cycles where that teacher tea
 teacher in a two-person swap, to the third member in a three-person cycle). A session that would cross
 the limit is paid with credits like any other. Booked sessions count as received, but only sessions both
 confirmed count as taught. This limits the imbalance, it does not make time equal; stronger fairness
-rules are left for later (v2 exchange clearing).
+rules are [future scope](../README.md#future-scope).
 
 ## Teaching effectiveness
 
@@ -242,7 +242,7 @@ already in a cycle; members see proposals on the Matches page.
 5. **Dropout**: if one member drops out, the cycle dissolves, its upcoming free sessions are cancelled,
    and the others are told and fall back to one-way matches paid with credits.
 
-**Known MVP issues**, fixed by ILP in v2: greedy can lock in one high-scoring cycle that blocks two
+**Known MVP issues** (ILP clearing is [future scope](../README.md#future-scope)): greedy can lock in one high-scoring cycle that blocks two
 cycles worth more together; selection ignores fairness (who has waited longest, credit balance);
 a student who appears in many cycles is decided by order, not optimally; and ranking by **total** score
 favours three-person cycles over two-person swaps. A cycle has no end of its own, so its members are

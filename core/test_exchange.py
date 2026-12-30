@@ -16,6 +16,6 @@ def test_greedy_takes_the_best_cycle_first_and_each_member_once():
 
 
 def test_greedy_can_block_two_cycles_worth_more_together():
-    """The known MVP issue ILP fixes in v2: 1-2-3 scores 180 and blocks swaps 1-4 and 2-5 (240 in all)."""
+    """The known MVP issue ILP would fix (README "Future scope"): 1-2-3 scores 180 and blocks swaps 1-4 and 2-5 (240 in all)."""
     scores = {(1, 2): 60, (2, 3): 60, (3, 1): 60, (1, 4): 60, (4, 1): 60, (2, 5): 60, (5, 2): 60}
     assert select_cycles(scores) == [[1, 2, 3]]

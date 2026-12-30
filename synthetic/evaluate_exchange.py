@@ -1,4 +1,4 @@
-"""What does greedy cycle selection lose? Evidence for the v2 ILP (M8).
+"""What does greedy cycle selection lose? Evidence for ILP clearing (README "Future scope").
 
 Builds the exchange graph the app would build at the start of week 11 (teaching listings and quizzes so
 far, hard filters, a shared free slot per pair), runs core/exchange.py once and reports the two known
