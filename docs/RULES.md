@@ -67,13 +67,13 @@ Without `SMTP_HOST` every student goes through the ID card, so set up mail befor
 ## Profiles and skill tree
 
 A profile holds education level, languages (Hindi, English and Tamil for now; the site can be shown in
-any of the ones selected), availability (7 days × 24 one-hour slots), skills to teach and skills to
+any of the ones selected), availability (free times for each day, in half-hour steps), skills to teach and skills to
 learn with a target level.
 
-The hours are open round the clock. A day runs from 04:00 to 04:00 and has three periods: **Morning**
-04:00–12:00, **Noon** 12:00–16:00 and **Evening** 16:00–04:00. The user picks a day, then a period, then
-ticks the hours or "Select all". The hours 00:00–04:00 belong to the day before, so Monday evening ends on
-Tuesday morning, and the screen says so.
+The user picks a day and adds any number of free times, each set with a From and a To slider in half-hour
+steps and at least 1 hour long (9:30 AM to 10:30 AM, say). Overlapping times are joined when saved. A day runs
+from 04:00 to 04:00: the hours 00:00–04:00 belong to the day before, so Monday night ends on Tuesday morning,
+and the screen says so. A session can be booked only if every half hour it runs into is free for both people.
 
 Skills form a **prerequisite DAG** (e.g. Machine Learning ← Pandas, Statistics, Linear Algebra).
 **Readiness** for a skill = the learner's lowest mastery among its prerequisites. A learner who is
