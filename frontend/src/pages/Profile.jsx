@@ -6,64 +6,91 @@ import { LANGUAGES, useT } from '../i18n.js'
 import Verify from '../Verify.jsx'
 
 export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-// The one-hour slots of a day, which runs from 04:00 to 04:00: a period's hours are the clock hour each starts.
+// The hours of a day, which runs from 04:00 to 04:00: a period's hours are the clock hour each starts.
 export const PERIODS = [
   { name: 'Morning', hours: [4, 5, 6, 7, 8, 9, 10, 11] },
   { name: 'Noon', hours: [12, 13, 14, 15] },
   { name: 'Evening', hours: [16, 17, 18, 19, 20, 21, 22, 23, 0, 1, 2, 3] },
 ]
 export const NEXT_DAY_BEFORE = 4 // hours under this are early the next calendar day
-export const clock = (hour) => `${String(hour % 24).padStart(2, '0')}:00`
+// 9.5 is "9:30 AM"
+export const clock = (hour) => {
+  const h = Math.floor(hour) % 24
+  return `${h % 12 || 12}:${hour % 1 ? '30' : '00'} ${h < 12 ? 'AM' : 'PM'}`
+}
 
-// Pick a day, then a period, then tick its hours. `free` holds "day-hour" keys.
+// Within a day, times are counted from 4 (04:00) to 28 (04:00 the next morning), so a night stays in one piece.
+const DAY_START = NEXT_DAY_BEFORE
+const DAY_END = DAY_START + 24
+const HALF = 0.5
+
+// [from, to] for each unbroken run of half-hour slots, given as the clock hours they start at
+export function rangesOf(halves) {
+  const at = [...new Set(halves.map((h) => (h < DAY_START ? h + 24 : h)))].sort((a, b) => a - b)
+  return at.filter((h) => !at.includes(h - HALF)).map((from) => {
+    let to = from
+    while (at.includes(to)) to += HALF
+    return [from, to]
+  })
+}
+
+// The saved free hours, [day, start] pairs, as each day's list of [from, to]; overlapping ones are joined.
+export const daysOf = (slots) => DAYS.map((_, d) => rangesOf(
+  slots.filter(([day]) => day === d).flatMap(([, h]) => [h, (h + HALF) % 24])))
+
+// And back: every free hour that starts in a range, each once.
+export function slotsOf(days) {
+  const keys = new Set()
+  days.forEach((ranges, d) => ranges.forEach(([from, to]) => {
+    for (let h = from; h <= to - 1; h += HALF) keys.add(`${d}-${h % 24}`)
+  }))
+  return [...keys].map((k) => k.split('-').map(Number))
+}
+
+// Pick a day, then set its free times with two sliders each. `free` holds each day's list of [from, to].
 function FreeHours({ free, setFree }) {
   const t = useT()
   const [day, setDay] = useState(0)
-  const [period, setPeriod] = useState(0)
-  const keys = (d, p) => PERIODS[p].hours.map((h) => `${d}-${h}`)
-  const count = (list) => list.filter((k) => free.has(k)).length
-  const change = (list, on) => {
-    const next = new Set(free)
-    list.forEach((k) => (on ? next.add(k) : next.delete(k)))
-    setFree(next)
-  }
-  const shown = keys(day, period)
-  const late = PERIODS[period].hours.some((h) => h < NEXT_DAY_BEFORE)
+  const ranges = free[day]
+  const change = (next) => setFree(free.map((x, d) => (d === day ? next : x)))
+  const move = (i, range) => change(ranges.map((r, j) => (j === i ? range : r)))
+  const said = (h) => clock(h) + (h >= 24 ? ` (${t(DAYS[(day + 1) % 7])})` : '')
+  const overlap = ranges.some(([from, to], i) => ranges.some(([a, b], j) => i < j && from < b && a < to))
 
-  // a row of toggle buttons, each with how many hours are ticked under it
-  const choose = (label, names, selected, select, ticked) => (
-    <div className="chips" role="group" aria-label={t(label)}>
-      {names.map((name, i) => (
-        <button type="button" key={name} className={i === selected ? '' : 'secondary'} aria-pressed={i === selected}
-                onClick={() => select(i)}>
-          {t(name)}{ticked(i) > 0 && <span className="count">{ticked(i)}</span>}
-        </button>
-      ))}
-    </div>
+  function add() {
+    const from = Math.min(ranges.length ? Math.max(...ranges.map(([, to]) => to)) : 9, DAY_END - 1)
+    change([...ranges, [from, from + 1]])
+  }
+
+  const slider = (label, value, min, onChange) => (
+    <label className="grow">
+      <span>{t(label)} <strong>{said(value)}</strong></span>
+      <input type="range" min={min} max={min + 23} step={HALF} value={value} aria-label={t(label)}
+             aria-valuetext={said(value)} onChange={(e) => onChange(Number(e.target.value))} />
+    </label>
   )
 
   return (
     <>
-      {choose('Day', DAYS, day, setDay, (d) => count(PERIODS.flatMap((_, p) => keys(d, p))))}
-      {choose('Time of day', PERIODS.map((p) => p.name), period, setPeriod, (p) => count(keys(day, p)))}
-      <label className="check option">
-        <input type="checkbox" checked={count(shown) === shown.length}
-               onChange={(e) => change(shown, e.target.checked)} />
-        {t('Select all')}
-      </label>
-      {late && <p className="muted">{t('Hours after midnight fall on the next day, {day}.', { day: t(DAYS[(day + 1) % 7]) })}</p>}
-      <div className="hours">
-        {PERIODS[period].hours.map((h) => (
-          <label className="check" key={h}>
-            <input type="checkbox" checked={free.has(`${day}-${h}`)}
-                   onChange={(e) => change([`${day}-${h}`], e.target.checked)} />
-            <span>
-              {clock(h)}–{clock(h + 1)}
-              {h < NEXT_DAY_BEFORE && <small>{t(DAYS[(day + 1) % 7])}</small>}
-            </span>
-          </label>
+      <div className="chips" role="group" aria-label={t('Day')}>
+        {DAYS.map((name, d) => (
+          <button type="button" key={name} className={d === day ? '' : 'secondary'} aria-pressed={d === day}
+                  onClick={() => setDay(d)}>
+            {t(name)}{free[d].length > 0 && <span className="count">{free[d].length}</span>}
+          </button>
         ))}
       </div>
+      {ranges.length === 0 && <p className="muted">{t('Not free on this day.')}</p>}
+      {ranges.map(([from, to], i) => (
+        <div className="row" key={i} role="group" aria-label={`${said(from)} – ${said(to)}`}>
+          {slider('From', from, DAY_START, (h) => move(i, [h, Math.max(to, h + 1)]))}
+          {slider('To', to, DAY_START + 1, (h) => move(i, [Math.min(from, h - 1), h]))}
+          <button type="button" className="link" onClick={() => change(ranges.filter((_, j) => j !== i))}>{t('Remove')}</button>
+        </div>
+      ))}
+      {overlap && <p className="muted" role="status">{t('These times overlap. They will be joined when you save.')}</p>}
+      <button type="button" className="secondary" onClick={add}>{t('Add a time')}</button>
+      <p className="muted">{t('Each time is at least 1 hour. A day runs from 4:00 AM to 4:00 AM the next day.')}</p>
     </>
   )
 }
@@ -222,7 +249,7 @@ export default function Profile() {
         show_streak: p.show_streak,
         teacher: p.teacher, // null for students
         spoken: new Set(p.languages.map((l) => l.language)),
-        availability: new Set(p.availability.map(([d, s]) => `${d}-${s}`)),
+        availability: daysOf(p.availability),
         offered: p.offered,
         goals: p.goals,
       })
@@ -242,7 +269,7 @@ export default function Profile() {
     e.preventDefault()
     setStatus({})
     try {
-      await api('/profile', {
+      const saved = await api('/profile', {
         method: 'PUT',
         body: {
           name: form.name,
@@ -250,10 +277,11 @@ export default function Profile() {
           show_streak: form.show_streak,
           teacher: form.teacher,
           languages: [...form.spoken].map((language) => ({ language })),
-          availability: [...form.availability].map((k) => k.split('-').map(Number)),
+          availability: slotsOf(form.availability),
         },
       })
       const p = await api('/profile/skills', { method: 'PUT', body: { offered: form.offered, goals: form.goals } })
+      setForm((f) => ({ ...f, availability: daysOf(saved.availability) })) // overlapping times come back joined
       setNeedQuiz(p.placement_needed)
       setUser({ ...user, name: form.name, languages: [...form.spoken] })
       setStatus({ saved: true })

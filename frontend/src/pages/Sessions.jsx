@@ -25,6 +25,7 @@ const points = (gain) => (gain > 0 ? '+' : '') + Math.round(gain * 100)
 // Free slots are campus time (IST, no daylight saving) wherever the browser is: wall(x) reads the campus
 // clock through x's getUTC* methods.
 const IST = 330 * 60000
+const HALF_HOUR = 30 * 60000
 const wall = (x) => new Date(x.getTime() + IST)
 
 // the grid's slot a moment falls in (core/matching.py slot_of): 00:00 to 04:00 belongs to the day before
@@ -32,13 +33,13 @@ export function slotKey(x) {
   const at = wall(x)
   const day = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(),
     at.getUTCDate() - (at.getUTCHours() < NEXT_DAY_BEFORE ? 1 : 0)))
-  return `${(day.getUTCDay() + 6) % 7}-${at.getUTCHours()}` // the grid starts on Monday
+  return `${(day.getUTCDay() + 6) % 7}-${at.getUTCHours() + (at.getUTCMinutes() >= 30 ? 0.5 : 0)}` // the grid starts on Monday
 }
 
-// whether every hour a session runs into is in the shared free slots
+// whether every half hour a session runs into is in the shared free slots
 export function fits(free, start, hours) {
   const end = start.getTime() + hours * 3600000
-  for (let at = wall(start).setUTCMinutes(0, 0, 0) - IST; at < end; at += 3600000) {
+  for (let at = Math.floor(start.getTime() / HALF_HOUR) * HALF_HOUR; at < end; at += HALF_HOUR) {
     if (!free.has(slotKey(new Date(at)))) return false
   }
   return true

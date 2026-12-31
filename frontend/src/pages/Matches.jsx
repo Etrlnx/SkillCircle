@@ -4,7 +4,7 @@ import { api } from '../api.js'
 import { useAuth } from '../App.jsx'
 import { LangContext, LOCALES, useT } from '../i18n.js'
 import Safety from '../Safety.jsx'
-import { clock, DAYS, NEXT_DAY_BEFORE } from './Profile.jsx'
+import { clock, DAYS, rangesOf } from './Profile.jsx'
 
 // Swap cycles (M8), ranked teachers for each learning goal (M7), and the match requests sent and received.
 export const REASONS = {
@@ -74,18 +74,12 @@ export default function Matches() {
   const partners = (c) => [...new Map(c.steps.flatMap((s) => (s.teacher_id === user.id ? [[s.learner_id, s.learner]]
     : s.learner_id === user.id ? [[s.teacher_id, s.teacher]] : [])))]
 
-  // "day-hour" slots as ranges, days with the same ranges together: "Mon, Tue 06:00–09:00, 22:00–02:00"
+  // "day-hour" slots as ranges, days with the same ranges together: "Mon, Tue 6:00 AM–9:00 AM, 10:00 PM–2:00 AM"
   const freeRanges = (slots) => {
     const byRanges = new Map()
     DAYS.forEach((day, d) => {
-      // counted from 04:00, where the day starts, so a night that passes midnight stays one range
-      const at = slots.map((x) => x.split('-').map(Number)).filter(([x]) => x === d)
-        .map(([, h]) => (h < NEXT_DAY_BEFORE ? h + 24 : h)).sort((a, b) => a - b)
-      const ranges = at.filter((h) => !at.includes(h - 1)).map((from) => {
-        let to = from
-        while (at.includes(to)) to += 1
-        return `${clock(from)}–${clock(to)}`
-      }).join(', ')
+      const ranges = rangesOf(slots.map((x) => x.split('-').map(Number)).filter(([x]) => x === d).map(([, h]) => h))
+        .map(([from, to]) => `${clock(from)}–${clock(to)}`).join(', ')
       if (ranges) byRanges.set(ranges, [...(byRanges.get(ranges) ?? []), t(day)])
     })
     return [...byRanges].map(([ranges, days]) => `${days.join(', ')} ${ranges}`).join('; ')

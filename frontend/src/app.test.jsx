@@ -5,6 +5,7 @@ import { api } from './api.js'
 import App from './App.jsx'
 import Calendar from './Calendar.jsx'
 import { STRINGS } from './i18n.js'
+import { clock, daysOf, slotsOf } from './pages/Profile.jsx'
 import Quiz from './pages/Quiz.jsx'
 import { atNight, fits, freeTimes, slotKey } from './pages/Sessions.jsx'
 import StudyPlan from './pages/StudyPlan.jsx'
@@ -97,19 +98,29 @@ test('booking slots follow the campus clock', () => {
   const ten = new Date('2026-01-05T04:30:00Z')
   expect(slotKey(ten)).toBe('0-10')
   expect(slotKey(new Date('2026-01-05T19:30:00Z'))).toBe('0-1')
-  // 10:30 for an hour runs into 11:00, so both hours must be free
+  // 10:30 for an hour runs into 11:00, so both half hours must be free
   const halfPast = new Date('2026-01-05T05:00:00Z')
-  expect(fits(new Set(['0-10']), halfPast, 0.5)).toBe(true)
-  expect(fits(new Set(['0-10']), halfPast, 1)).toBe(false)
-  expect(fits(new Set(['0-10', '0-11']), halfPast, 1)).toBe(true)
+  expect(fits(new Set(['0-10.5']), halfPast, 0.5)).toBe(true)
+  expect(fits(new Set(['0-10', '0-10.5']), halfPast, 1)).toBe(false)
+  expect(fits(new Set(['0-10.5', '0-11']), halfPast, 1)).toBe(true)
   // 19:00 for one hour ends at 20:00, when meeting in person stops
   const seven = new Date('2026-01-05T13:30:00Z')
   expect([atNight(seven, 1), atNight(seven, 1.5)]).toEqual([false, true])
 })
 
+test('free times are kept as hours, and overlapping ones are joined', () => {
+  expect([0, 9.5, 12, 23.5, 28].map(clock)).toEqual(['12:00 AM', '9:30 AM', '12:00 PM', '11:30 PM', '4:00 AM'])
+  const monday = (...ranges) => [ranges, [], [], [], [], [], []]
+  expect(slotsOf(monday([9.5, 10.5]))).toEqual([[0, 9.5]])
+  // a duplicate, an overlap and a time over midnight
+  const saved = slotsOf(monday([9, 10], [9, 10], [9.5, 11], [23.5, 25]))
+  expect(saved).toEqual([[0, 9], [0, 9.5], [0, 10], [0, 23.5], [0, 0]])
+  expect(daysOf(saved)).toEqual(monday([9, 11], [23.5, 25]))
+})
+
 test('free times are the ones still to come', () => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-05T04:45:00Z') }) // Monday 10:15 IST
-  const found = freeTimes(new Set(['0-10']))
+  const found = freeTimes(new Set(['0-10', '0-10.5']))
   expect(found.flatMap((x) => x.times.map((at) => at.toISOString()))).toEqual([
     '2026-01-05T05:00:00.000Z', '2026-01-12T04:30:00.000Z', '2026-01-12T05:00:00.000Z']) // 10:00 today has passed
 })

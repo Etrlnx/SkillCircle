@@ -575,16 +575,6 @@ button.link {
   opacity: 0.8;
 }
 
-.hours {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr));
-  gap: 0.6rem 0.5rem;
-  font-size: 0.9rem;
-}
-
-.hours span { white-space: nowrap; }
-.hours small { display: block; color: var(--muted); }
-
 /* dashboard and streak */
 .streak {
   font-size: 1.25rem;
