@@ -30,7 +30,7 @@ def test_three_cycle_is_proposed_and_becomes_active_when_all_accept(app):
     assert cycle["status"] == "proposed" and not cycle["accepted"]
     assert [(s["teacher_id"], s["learner_id"], s["skill"]) for s in cycle["steps"]] == [
         (a, c, "sql"), (c, b, "git"), (b, a, "pandas")]
-    shared = [f"{day}-{hour}" for day, hour in FREE]
+    shared = [f"{day}-{hour + half}" for day, hour in FREE for half in (0.0, 0.5)]
     assert [s["times"] for s in cycle["steps"]] == [shared, [], shared]     # only your own pairs' times
 
     url = f"/api/cycles/{cycle['id']}/accept"

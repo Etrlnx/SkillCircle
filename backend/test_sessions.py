@@ -317,7 +317,7 @@ def test_booking_options_list_agreed_teachers_and_shared_slots(app):
     teacher.put("/api/profile", json=dict(name="Tia", languages=[dict(language="english")],
                                           availability=[[2, 10], [3, 22]]))
     [option] = learner.get("/api/booking-options").json["options"]
-    assert (option["teacher_id"], option["name"], option["skill"], option["slots"]) == (b, "Tia", "pandas", [[2, 10]])
+    assert (option["teacher_id"], option["name"], option["skill"], option["slots"]) == (b, "Tia", "pandas", [[2, 10], [2, 10.5]])
     assert teacher.get("/api/booking-options").json["options"] == []
 
 

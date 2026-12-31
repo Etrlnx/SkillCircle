@@ -180,13 +180,14 @@ class UserLanguage(db.Model):
 
 
 class Availability(db.Model):
-    """One free hour: day 0 = Monday ... 6 = Sunday; hour 0-23 is when it starts. Hours 0-3 are early the next
+    """One free hour: day 0 = Monday ... 6 = Sunday; hour is when it starts, on the hour or at half past (9.5 is
+    09:30). Two that overlap make one longer free time. Hours 0-3 are early the next
     morning (core/matching.py slot_of). Databases from before hourly slots: tools/convert_slots.py."""
     __tablename__ = "availability"
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     day = db.Column(db.Integer, primary_key=True)
-    hour = db.Column(db.Integer, primary_key=True)
-    __table_args__ = (db.CheckConstraint("day BETWEEN 0 AND 6"), db.CheckConstraint("hour BETWEEN 0 AND 23"))
+    hour = db.Column(db.Float, primary_key=True)
+    __table_args__ = (db.CheckConstraint("day BETWEEN 0 AND 6"), db.CheckConstraint("hour BETWEEN 0 AND 23.5"))
 
 
 # ---- skills ---------------------------------------------------------------------------------

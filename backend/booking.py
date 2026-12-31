@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from flask import Blueprint, abort, g, jsonify
 
 from core.credits import SPEND_PER_HOUR, swap_is_free
-from core.matching import online_only, slots_covered
+from core.matching import free_hour, online_only, slots_covered
 from core.pricing import round_half_up
 from core.skill_tree import MASTERED
 
@@ -59,10 +59,10 @@ def swap_hours(learner_id, teacher_id):
 
 
 def free_slots(user_ids):
-    """{user id: the (day, hour) slots they marked as free}."""
+    """{user id: the (day, hour) half-hour slots they marked as free}."""
     slots = {user_id: set() for user_id in user_ids}
     for a in Availability.query.filter(Availability.user_id.in_(slots)):
-        slots[a.user_id].add((a.day, a.hour))
+        slots[a.user_id] |= free_hour(a.day, a.hour)
     return slots
 
 

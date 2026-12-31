@@ -116,6 +116,13 @@ def get_profile():
     )
 
 
+def free_hour_start(hour):
+    """When a free hour starts: 0 to 23.5 in half hours, or a 400. 3.5 (03:30) would run past the day's end at 04:00."""
+    if type(hour) not in (int, float) or not 0 <= hour <= 23.5 or hour * 2 % 1 or hour == 3.5:
+        abort(400, "a free hour must start on the hour or at half past, and end by 4:00 AM")
+    return hour
+
+
 @bp.put("/profile")
 @login_required
 def update_profile():
@@ -138,7 +145,7 @@ def update_profile():
     slots = data.get("availability", [])
     if not isinstance(slots, list) or not all(isinstance(s, list) and len(s) == 2 for s in slots):
         abort(400, "availability must be a list of [day, hour] pairs")
-    slots = {(int_in(d, 0, 6, "day"), int_in(h, 0, 23, "hour")) for d, h in slots}
+    slots = {(int_in(d, 0, 6, "day"), free_hour_start(h)) for d, h in slots}
 
     show_streak = data.get("show_streak")
     if show_streak is not None and not isinstance(show_streak, bool):

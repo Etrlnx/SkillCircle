@@ -62,18 +62,24 @@ def reliability(attended, total):
 def slot_of(moment):
     """The (day, hour) of the availability grid that this local time falls in.
 
-    day 0 is Monday; hour is the clock hour the one-hour slot starts. 00:00 to 04:00 belongs to the day before.
+    day 0 is Monday; hour is when the half-hour slot starts, so 9.5 is 09:30. 00:00 to 04:00 belongs to the day before.
     """
-    return (moment - timedelta(hours=DAY_STARTS)).weekday(), moment.hour
+    return (moment - timedelta(hours=DAY_STARTS)).weekday(), moment.hour + (0.5 if moment.minute >= 30 else 0)
+
+
+def free_hour(day, hour):
+    """The two half-hour slots of one free hour that starts at this time of the grid."""
+    return {(day, hour), (day, (hour + 0.5) % 24)}
 
 
 def slots_covered(starts_at, hours):
     """Every slot a session starting at this local time runs into."""
-    hour, end = starts_at.replace(minute=0, second=0, microsecond=0), starts_at + timedelta(hours=hours)
+    at = starts_at.replace(minute=30 if starts_at.minute >= 30 else 0, second=0, microsecond=0)
+    end = starts_at + timedelta(hours=hours)
     slots = set()
-    while hour < end:
-        slots.add(slot_of(hour))
-        hour += timedelta(hours=1)
+    while at < end:
+        slots.add(slot_of(at))
+        at += timedelta(minutes=30)
     return slots
 
 

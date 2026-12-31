@@ -119,6 +119,19 @@ ALTER TABLE sessions ADD COLUMN started_at DATETIME;
 ALTER TABLE sessions ADD COLUMN end_asked_by INTEGER;
 ALTER TABLE sessions ADD COLUMN teaching_ended_at DATETIME;
 ALTER TABLE sessions ADD COLUMN ended_at DATETIME
+""", """
+CREATE TABLE new_availability (
+    user_id INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    hour FLOAT NOT NULL,
+    PRIMARY KEY (user_id, day, hour),
+    CHECK (day BETWEEN 0 AND 6),
+    CHECK (hour BETWEEN 0 AND 23.5),
+    FOREIGN KEY(user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+INSERT INTO new_availability SELECT user_id, day, hour FROM availability;
+DROP TABLE availability;
+ALTER TABLE new_availability RENAME TO availability
 """]
 VERSION = len(MIGRATIONS)
 

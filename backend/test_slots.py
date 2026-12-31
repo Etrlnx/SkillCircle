@@ -47,6 +47,21 @@ def test_profile_takes_all_24_hours_and_no_more(app):
         assert r.status_code == 400
 
 
+def test_half_past_nine_to_half_past_ten(app):
+    learner, teacher, a, b = people(app)
+    monday = datetime.now(timezone.utc).date() + timedelta(days=400)
+    monday -= timedelta(days=monday.weekday())
+    at = lambda time, **extra: book(learner, b, starts_at=f"{monday}T{time}:00+05:30", **extra)
+    free(teacher, [[0, 9], [0, 9.5], [0, 10]])                                  # 9:00 to 11:00, overlaps joined
+    assert free(learner, [[0, 9.5], [0, 9.5]]).json["availability"] == [[0, 9.5]]
+    assert at("09:00").status_code == 409
+    assert at("10:00").status_code == 409                                       # would end at 11:00
+    assert at("09:30").status_code == 201
+    for start in (3.5, 9.25, 24, -0.5, "9", True, None):
+        r = learner.put("/api/profile", json=dict(name="P", languages=[dict(language="english")], availability=[[0, start]]))
+        assert r.status_code == 400
+
+
 OLD_DATABASE = """
 CREATE TABLE availability (
     user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
